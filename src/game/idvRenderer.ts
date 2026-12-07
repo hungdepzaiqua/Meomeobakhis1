@@ -727,10 +727,11 @@ function drawMinimap(
   viewW: number,
   viewH: number,
 ) {
-  const mw = 184;
-  const mh = 128;
-  const padX = 16;
-  const padY = viewH - mh - 16;
+  const compact = viewW < 640 || viewH < 480;
+  const mw = compact ? 124 : 176;
+  const mh = compact ? 86 : 122;
+  const padX = viewW - mw - (compact ? 10 : 16);
+  const padY = compact ? 64 : 68;
   const scaleX = mw / MAP_WIDTH;
   const scaleY = mh / MAP_HEIGHT;
 

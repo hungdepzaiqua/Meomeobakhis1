@@ -86,7 +86,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-5 md:p-8 bg-gradient-to-r from-[#0b0b12]/95 via-[#0b0b12]/78 to-[#0b0b12]/40 overflow-y-auto manor-scroll">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-5 md:p-8 bg-gradient-to-r from-[#0b0b12]/95 via-[#0b0b12]/78 to-[#0b0b12]/40 overflow-y-auto touch-pan-y manor-scroll">
       {/* Top Bar */}
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3.5">

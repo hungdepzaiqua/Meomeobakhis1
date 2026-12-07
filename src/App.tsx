@@ -49,6 +49,8 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<IdvWorldSimulation | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
+  const joystickVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const canvasDragRef = useRef<{ pointerId: number; startX: number; startY: number } | null>(null);
   const phaseRef = useRef<GamePhase>('title');
   const wsRef = useRef<WebSocket | null>(null);
   const onlineRoomRef = useRef<OnlineLobbyRoom | null>(null);
@@ -402,6 +404,8 @@ export default function App() {
 
     const onBlur = () => {
       keysRef.current.clear();
+      joystickVecRef.current = { x: 0, y: 0 };
+      canvasDragRef.current = null;
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -466,12 +470,15 @@ export default function App() {
       if (sim) {
         if (curPhase === 'playing') {
           const keys = keysRef.current;
-          let mx = 0;
-          let my = 0;
+          const joy = joystickVecRef.current;
+          let mx = joy.x;
+          let my = joy.y;
           if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
           if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
           if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
           if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
+          mx = Math.max(-1, Math.min(1, mx));
+          my = Math.max(-1, Math.min(1, my));
 
           sim.setSlotInput(sim.localSlot, { moveX: mx, moveY: my });
 
@@ -556,7 +563,23 @@ export default function App() {
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       idvAudio.unlock();
       if (phase !== 'playing') return;
-      if (e.button === 0) {
+
+      // Left side of screen or any touch drag starts floating virtual joystick
+      const isLeftZone = e.clientX < window.innerWidth * 0.55;
+      if (e.pointerType !== 'mouse' || isLeftZone) {
+        if (isLeftZone) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          canvasDragRef.current = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+          };
+          joystickVecRef.current = { x: 0, y: 0 };
+          return;
+        }
+      }
+
+      if (e.pointerType === 'mouse' && e.button === 0) {
         const sim = worldRef.current;
         const local = sim?.getLocalActor();
         if (local?.role === 'hunter') {
@@ -567,12 +590,40 @@ export default function App() {
     [dispatchAction, phase],
   );
 
+  const handleCanvasPointerMove = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = canvasDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 8) {
+      joystickVecRef.current = { x: 0, y: 0 };
+      return;
+    }
+    const maxDist = 48;
+    const norm = Math.min(1, dist / maxDist);
+    joystickVecRef.current = {
+      x: (dx / dist) * norm,
+      y: (dy / dist) * norm,
+    };
+  }, []);
+
+  const handleCanvasPointerEnd = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = canvasDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    canvasDragRef.current = null;
+    joystickVecRef.current = { x: 0, y: 0 };
+  }, []);
+
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#0b0b12] select-none">
+    <main className="relative w-screen h-screen overflow-hidden bg-[#0b0b12] select-none touch-none">
       <canvas
         ref={canvasRef}
         onPointerDown={handleCanvasPointerDown}
-        className="block w-full h-full cursor-crosshair"
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerEnd}
+        onPointerCancel={handleCanvasPointerEnd}
+        className="block w-full h-full cursor-crosshair touch-none"
       />
 
       {phase === 'title' && (
@@ -612,6 +663,9 @@ export default function App() {
           onTogglePause={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
           onTriggerAction={dispatchAction}
           onSendQuickChat={handleSendQuickChat}
+          onJoystickMove={(vx, vy) => {
+            joystickVecRef.current = { x: vx, y: vy };
+          }}
         />
       )}
 
