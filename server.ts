@@ -7,20 +7,24 @@ import { WebSocketServer, WebSocket } from 'ws';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+type MatchMode = '1v1' | '1v4';
+type RoleType = 'survivor' | 'hunter';
+
 interface RoomMember {
   clientId: string;
-  playerSlot: number; // 1..4
+  playerSlot: number; // 0 = hunter, 1..4 = survivor
   name: string;
+  role: RoleType;
+  characterId: string;
   ws: WebSocket;
 }
 
 interface OnlineRoom {
   code: string;
   hostClientId: string;
-  shopName: string;
+  mode: MatchMode;
   started: boolean;
   members: RoomMember[];
-  sharedStateJson: string | null;
   createdAt: number;
 }
 
@@ -55,14 +59,34 @@ function serializeRoomInfo(room: OnlineRoom) {
   return {
     code: room.code,
     hostClientId: room.hostClientId,
-    shopName: room.shopName,
+    mode: room.mode,
     started: room.started,
     members: room.members.map((m) => ({
       clientId: m.clientId,
       playerSlot: m.playerSlot,
       name: m.name,
+      role: m.role,
+      characterId: m.characterId,
     })),
   };
+}
+
+function assignFreeSlot(room: OnlineRoom, preferredRole: RoleType): { slot: number; role: RoleType } | null {
+  const maxSurvivors = room.mode === '1v1' ? 1 : 4;
+  const usedSlots = new Set(room.members.map((m) => m.playerSlot));
+
+  if (preferredRole === 'hunter' && !usedSlots.has(0)) {
+    return { slot: 0, role: 'hunter' };
+  }
+  for (let s = 1; s <= maxSurvivors; s++) {
+    if (!usedSlots.has(s)) {
+      return { slot: s, role: 'survivor' };
+    }
+  }
+  if (!usedSlots.has(0)) {
+    return { slot: 0, role: 'hunter' };
+  }
+  return null;
 }
 
 async function bootstrap() {
@@ -91,12 +115,6 @@ async function bootstrap() {
         if (room.hostClientId === currentClientId) {
           room.hostClientId = room.members[0].clientId;
         }
-        // Reassign slots cleanly if still in lobby
-        if (!room.started) {
-          room.members.forEach((m, idx) => {
-            m.playerSlot = idx + 1;
-          });
-        }
         broadcastRoom(room, {
           type: 'room:update',
           room: serializeRoomInfo(room),
@@ -118,25 +136,38 @@ async function bootstrap() {
       if (type === 'room:create') {
         cleanupMembership();
         const clientId = String(msg.clientId || `c_${Math.random().toString(36).slice(2, 9)}`);
-        const playerName = String(msg.playerName || 'Chủ Quán').slice(0, 20);
-        const shopName = String(msg.shopName || 'Cà Phê Sữa Phố Nhỏ').slice(0, 32);
+        const playerName = String(msg.playerName || 'Trang Chủ').slice(0, 18);
+        const mode: MatchMode = msg.mode === '1v4' ? '1v4' : '1v1';
+        const role: RoleType = msg.role === 'hunter' ? 'hunter' : 'survivor';
+        const characterId = role === 'hunter' ? 'geisha' : String(msg.characterId || 'perfumer');
+        const playerSlot = role === 'hunter' ? 0 : 1;
+
         const code = generateRoomCode();
         const room: OnlineRoom = {
           code,
           hostClientId: clientId,
-          shopName,
+          mode,
           started: false,
-          members: [{ clientId, playerSlot: 1, name: playerName, ws }],
-          sharedStateJson: null,
+          members: [
+            {
+              clientId,
+              playerSlot,
+              name: playerName,
+              role,
+              characterId,
+              ws,
+            },
+          ],
           createdAt: Date.now(),
         };
         rooms.set(code, room);
         currentRoomCode = code;
         currentClientId = clientId;
+
         sendJson(ws, {
           type: 'room:joined',
           clientId,
-          playerSlot: 1,
+          playerSlot,
           room: serializeRoomInfo(room),
         });
         return;
@@ -150,23 +181,46 @@ async function bootstrap() {
           sendJson(ws, { type: 'room:error', message: `Không tìm thấy phòng "${code}".` });
           return;
         }
-        if (room.members.length >= 4) {
-          sendJson(ws, { type: 'room:error', message: 'Phòng đã đủ 4 người chơi!' });
+        const maxPlayers = room.mode === '1v1' ? 2 : 5;
+        if (room.members.length >= maxPlayers) {
+          sendJson(ws, {
+            type: 'room:error',
+            message: `Phòng ${room.mode.toUpperCase()} đã đủ ${maxPlayers} người chơi!`,
+          });
           return;
         }
+
+        const preferredRole: RoleType = msg.role === 'hunter' ? 'hunter' : 'survivor';
+        const assigned = assignFreeSlot(room, preferredRole);
+        if (!assigned) {
+          sendJson(ws, { type: 'room:error', message: 'Không còn vị trí trống trong phòng!' });
+          return;
+        }
+
         const clientId = String(msg.clientId || `c_${Math.random().toString(36).slice(2, 9)}`);
-        const playerName = String(msg.playerName || `Barista ${room.members.length + 1}`).slice(0, 20);
-        const usedSlots = new Set(room.members.map((m) => m.playerSlot));
-        let nextSlot = 1;
-        while (usedSlots.has(nextSlot) && nextSlot <= 4) nextSlot++;
-        room.members.push({ clientId, playerSlot: nextSlot, name: playerName, ws });
+        const playerName = String(msg.playerName || `Khách ${room.members.length + 1}`).slice(0, 18);
+        const characterId =
+          assigned.role === 'hunter'
+            ? 'geisha'
+            : msg.characterId && msg.characterId !== 'geisha'
+              ? String(msg.characterId)
+              : 'doctor';
+
+        room.members.push({
+          clientId,
+          playerSlot: assigned.slot,
+          name: playerName,
+          role: assigned.role,
+          characterId,
+          ws,
+        });
         currentRoomCode = code;
         currentClientId = clientId;
 
         sendJson(ws, {
           type: 'room:joined',
           clientId,
-          playerSlot: nextSlot,
+          playerSlot: assigned.slot,
           room: serializeRoomInfo(room),
         });
         broadcastRoom(room, {
@@ -180,8 +234,53 @@ async function bootstrap() {
       const room = rooms.get(currentRoomCode);
       if (!room) return;
 
-      if (type === 'room:shop_name' && room.hostClientId === currentClientId) {
-        room.shopName = String(msg.shopName || 'Cà Phê Sữa Phố Nhỏ').slice(0, 32);
+      if (type === 'room:mode' && room.hostClientId === currentClientId) {
+        room.mode = msg.mode === '1v4' ? '1v4' : '1v1';
+        broadcastRoom(room, {
+          type: 'room:update',
+          room: serializeRoomInfo(room),
+        });
+      } else if (type === 'room:select') {
+        const member = room.members.find((m) => m.clientId === currentClientId);
+        if (!member) return;
+        const desiredRole: RoleType = msg.role === 'hunter' ? 'hunter' : 'survivor';
+        if (desiredRole !== member.role) {
+          const otherSlots = new Set(
+            room.members.filter((m) => m.clientId !== currentClientId).map((m) => m.playerSlot),
+          );
+          if (desiredRole === 'hunter') {
+            if (otherSlots.has(0)) {
+              sendJson(ws, { type: 'room:error', message: 'Đã có người chọn Geisha Thợ Săn!' });
+              return;
+            }
+            member.role = 'hunter';
+            member.playerSlot = 0;
+            member.characterId = 'geisha';
+          } else {
+            const maxSur = room.mode === '1v1' ? 1 : 4;
+            let free = -1;
+            for (let s = 1; s <= maxSur; s++) {
+              if (!otherSlots.has(s)) {
+                free = s;
+                break;
+              }
+            }
+            if (free === -1) {
+              sendJson(ws, { type: 'room:error', message: 'Đã đủ vị trí Người Sinh Tồn!' });
+              return;
+            }
+            member.role = 'survivor';
+            member.playerSlot = free;
+            member.characterId =
+              msg.characterId && msg.characterId !== 'geisha' ? String(msg.characterId) : 'perfumer';
+          }
+        } else if (msg.characterId) {
+          member.characterId =
+            member.role === 'hunter' ? 'geisha' : String(msg.characterId || 'perfumer');
+        }
+        if (msg.playerName) {
+          member.name = String(msg.playerName).slice(0, 18);
+        }
         broadcastRoom(room, {
           type: 'room:update',
           room: serializeRoomInfo(room),
@@ -193,7 +292,6 @@ async function bootstrap() {
           room: serializeRoomInfo(room),
         });
       } else if (type === 'world:snapshot' && room.hostClientId === currentClientId) {
-        // Authoritative host state snapshot synced to guests
         broadcastRoom(
           room,
           {
@@ -203,7 +301,6 @@ async function bootstrap() {
           currentClientId,
         );
       } else if (type === 'player:input') {
-        // Guest sends movement/interact/dash/phone action to authoritative host
         const host = room.members.find((m) => m.clientId === room.hostClientId);
         if (host) {
           sendJson(host.ws, {
@@ -212,11 +309,20 @@ async function bootstrap() {
             input: msg.input,
           });
         }
+      } else if (type === 'player:action') {
+        const host = room.members.find((m) => m.clientId === room.hostClientId);
+        if (host) {
+          sendJson(host.ws, {
+            type: 'player:action',
+            playerSlot: msg.playerSlot,
+            action: msg.action,
+          });
+        }
       } else if (type === 'player:emote') {
         broadcastRoom(room, {
           type: 'player:emote',
           playerSlot: msg.playerSlot,
-          text: String(msg.text || '').slice(0, 24),
+          text: String(msg.text || '').slice(0, 30),
         });
       }
     });
@@ -241,7 +347,7 @@ async function bootstrap() {
 
   const PORT = Number(process.env.PORT || 3000);
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Cafe Co-op Server running at http://localhost:${PORT}`);
+    console.log(`Identity V Manor Server running at http://localhost:${PORT}`);
   });
 }
 

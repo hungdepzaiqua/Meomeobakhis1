@@ -1,6 +1,6 @@
 {
-  "name": "Quán Cà Phê Sữa Co-op 2D",
-  "description": "Game quản lý và pha chế quán cà phê sữa & trà sữa 2D co-op 1-4 người với tên quán tự đặt, đặt hàng qua điện thoại, animation riêng cho từng nhân vật và nâng cấp trang trí tiệm.",
+  "name": "Identity V: Trang Viên Huyết Nguyệt",
+  "description": "Game truy đuổi sinh tồn 2D lấy cảm hứng từ Identity V với chế độ 1v1 (kite 240s thắng) và 1v4 giải mã, nhân vật Hương Sư, Bác Sĩ, Lính Đánh Thuê và Thợ Săn Geisha, đập ván pallet, nhảy cửa sổ và chơi cùng bạn bè.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

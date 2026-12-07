@@ -1,348 +1,468 @@
 import React from 'react';
-import { Users, Wifi, Play, RotateCcw } from 'lucide-react';
-import { getDifficultyConfig } from '../game/cafeLogic';
-import type { PlayMode } from '../game/cafeTypes';
-import { PLAYER_PALETTES } from '../game/cafeData';
-
-export interface OnlineRoomInfo {
-  code: string;
-  hostClientId: string;
-  shopName: string;
-  started: boolean;
-  members: Array<{ clientId: string; playerSlot: number; name: string }>;
-}
+import {
+  Crosshair,
+  Flame,
+  HeartPulse,
+  Shield,
+  Skull,
+  Sparkles,
+  Users,
+  Volume2,
+  VolumeX,
+  Wind,
+} from 'lucide-react';
+import {
+  CHARACTER_PROFILES,
+  SURVIVOR_LIST,
+  TALENT_PROFILES,
+} from '../game/idvData';
+import type {
+  CharacterId,
+  MatchMode,
+  OnlineLobbyRoom,
+  PlayFormat,
+  RoleType,
+  TalentId,
+} from '../game/idvTypes';
 
 interface TitleScreenProps {
-  shopName: string;
-  onChangeShopName: (name: string) => void;
-  playerCount: number;
-  onChangePlayerCount: (count: number) => void;
-  playMode: PlayMode;
-  onChangePlayMode: (mode: PlayMode) => void;
-  savedDay: number;
-  savedMoney: number;
-  onStartGame: (useSaved: boolean) => void;
-  onResetSave: () => void;
-  // Online co-op props
-  onlineRoom: OnlineRoomInfo | null;
-  onlineError: string | null;
-  myClientId: string;
-  joinCodeInput: string;
-  onJoinCodeInput: (val: string) => void;
-  playerNameInput: string;
-  onPlayerNameInput: (val: string) => void;
-  onCreateOnlineRoom: () => void;
-  onJoinOnlineRoom: () => void;
-  onStartOnlineRoom: () => void;
-  onLeaveOnlineRoom: () => void;
+  mode: MatchMode;
+  onChangeMode: (mode: MatchMode) => void;
+  playFormat: PlayFormat;
+  onChangePlayFormat: (fmt: PlayFormat) => void;
+  role: RoleType;
+  onChangeRole: (role: RoleType) => void;
+  characterId: CharacterId;
+  onChangeCharacter: (id: CharacterId) => void;
+  talentId: TalentId;
+  onChangeTalent: (id: TalentId) => void;
+  playerName: string;
+  onChangePlayerName: (name: string) => void;
+  muted: boolean;
+  onToggleMute: () => void;
+  onlineRoom: OnlineLobbyRoom | null;
+  localClientId: string;
+  joinCode: string;
+  onChangeJoinCode: (code: string) => void;
+  lobbyError: string | null;
+  onCreateRoom: () => void;
+  onJoinRoom: () => void;
+  onStartMatch: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
-  shopName,
-  onChangeShopName,
-  playerCount,
-  onChangePlayerCount,
-  playMode,
-  onChangePlayMode,
-  savedDay,
-  savedMoney,
-  onStartGame,
-  onResetSave,
+  mode,
+  onChangeMode,
+  playFormat,
+  onChangePlayFormat,
+  role,
+  onChangeRole,
+  characterId,
+  onChangeCharacter,
+  talentId,
+  onChangeTalent,
+  playerName,
+  onChangePlayerName,
+  muted,
+  onToggleMute,
   onlineRoom,
-  onlineError,
-  myClientId,
-  joinCodeInput,
-  onJoinCodeInput,
-  playerNameInput,
-  onPlayerNameInput,
-  onCreateOnlineRoom,
-  onJoinOnlineRoom,
-  onStartOnlineRoom,
-  onLeaveOnlineRoom,
+  localClientId,
+  joinCode,
+  onChangeJoinCode,
+  lobbyError,
+  onCreateRoom,
+  onJoinRoom,
+  onStartMatch,
 }) => {
-  const diff = getDifficultyConfig(playerCount, savedDay > 1 ? savedDay : 1);
-  const isHost = onlineRoom ? onlineRoom.hostClientId === myClientId : false;
+  const activeProfile = CHARACTER_PROFILES[characterId];
+  const roleTalents = Object.values(TALENT_PROFILES).filter((t) => t.role === role);
+  const isHost = !onlineRoom || onlineRoom.hostClientId === localClientId;
+
+  const charIcon = (id: CharacterId) => {
+    if (id === 'perfumer') return <Sparkles className="w-4 h-4 text-purple-300" />;
+    if (id === 'doctor') return <HeartPulse className="w-4 h-4 text-teal-300" />;
+    if (id === 'mercenary') return <Shield className="w-4 h-4 text-lime-300" />;
+    return <Skull className="w-4 h-4 text-rose-400" />;
+  };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-6 md:p-10 pointer-events-none">
-      {/* Calm dark espresso vignette on left third so live animated 2D cafe breathes on right */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'linear-gradient(90deg, rgba(24,15,10,0.92) 0%, rgba(24,15,10,0.82) 46%, rgba(24,15,10,0.28) 100%)',
-        }}
-      />
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-5 md:p-8 bg-gradient-to-r from-[#0b0b12]/95 via-[#0b0b12]/78 to-[#0b0b12]/40 overflow-y-auto manor-scroll">
+      {/* Top Bar */}
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          {/* Custom SVG Gothic Butterfly Crest */}
+          <svg
+            width="48"
+            height="48"
+            viewBox="0 0 64 64"
+            fill="none"
+            className="shrink-0"
+            aria-hidden="true"
+          >
+            <path
+              d="M32 10 L36 32 L32 54 L28 32 Z"
+              fill="#eab308"
+            />
+            <path
+              d="M30 28 C16 8, 4 16, 8 32 C11 40, 22 40, 30 34 Z"
+              fill="#9f1239"
+              stroke="#fda4af"
+              strokeWidth="1.8"
+            />
+            <path
+              d="M34 28 C48 8, 60 16, 56 32 C53 40, 42 40, 34 34 Z"
+              fill="#9f1239"
+              stroke="#fda4af"
+              strokeWidth="1.8"
+            />
+            <path
+              d="M29 36 C19 42, 13 52, 22 54 C27 55, 29 45, 30 38 Z"
+              fill="#4c1d95"
+              stroke="#d8b4fe"
+              strokeWidth="1.4"
+            />
+            <path
+              d="M35 36 C45 42, 51 52, 42 54 C37 55, 35 45, 34 38 Z"
+              fill="#4c1d95"
+              stroke="#d8b4fe"
+              strokeWidth="1.4"
+            />
+          </svg>
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.26em] text-amber-400/85 font-semibold">
+              Nhà Thờ Đỏ · Trang Viên Oletus
+            </p>
+            <h1 className="font-display text-2xl md:text-4xl font-extrabold tracking-wide text-slate-100 leading-tight">
+              IDENTITY V: HUYẾT NGUYỆT
+            </h1>
+          </div>
+        </div>
 
-      <div className="relative z-10 flex-1 flex items-center">
-        <div className="w-full max-w-[540px] bg-[#2D1E17]/95 border border-[#8B5A2B]/45 rounded-2xl p-6 md:p-7 shadow-2xl pointer-events-auto">
-          {/* Custom SVG Milk Coffee Phin Emblem + Title */}
-          <div className="flex items-center gap-4 mb-5">
-            <svg
-              viewBox="0 0 64 64"
-              className="w-14 h-14 shrink-0"
-              aria-hidden="true"
-            >
-              <circle cx="32" cy="32" r="30" fill="#4A2C1D" stroke="#D97706" strokeWidth="2.5" />
-              <path d="M22 24h20l-2 17c-.2 2-1.8 3.5-3.8 3.5h-8.4c-2 0-3.6-1.5-3.8-3.5L22 24z" fill="#F5E6D3" />
-              <path d="M23.5 32h17l-1.3 9c-.2 1.2-1.2 2-2.4 2h-9.6c-1.2 0-2.2-.8-2.4-2l-1.3-9z" fill="#A16638" />
-              <rect x="20" y="20" width="24" height="4" rx="2" fill="#D97706" />
-              <path d="M27 14c0-2.5 2-4 2-6M33 15c0-2.5 2-4 2-6M39 14c0-2.5 2-4 2-6" stroke="#FEF3C7" strokeWidth="2" strokeLinecap="round" fill="none" />
-              <line x1="36" y1="22" x2="43" y2="11" stroke="#EA580C" strokeWidth="3" strokeLinecap="round" />
-            </svg>
+        <button
+          type="button"
+          onClick={onToggleMute}
+          className="px-3.5 py-2 rounded-lg bg-[#161625] border border-amber-700/40 text-slate-200 hover:border-amber-500 flex items-center gap-2 text-xs font-semibold cursor-pointer"
+        >
+          {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
+          <span>{muted ? 'Đang Tắt Tiếng' : 'Âm Thanh Bật'}</span>
+        </button>
+      </div>
+
+      {/* Main Asymmetric Manor Configuration Card */}
+      <div className="my-auto py-4 max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left Setup Panel */}
+        <div className="lg:col-span-7 bg-[#12121e]/95 border border-amber-700/35 rounded-xl p-5 flex flex-col gap-4 shadow-2xl">
+          {/* Mode + Play Format */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <h1
-                className="text-2xl md:text-3xl font-bold text-[#FBF6EE] leading-tight"
-                style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
-              >
-                Quán Cà Phê Sữa 2D
-              </h1>
-              <p className="text-sm text-[#D6C7B2] mt-0.5">
-                Pha chế · Giao hàng · Trang trí tiệm Co-op 1–4 người
-              </p>
+              <span className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+                Chế Độ Chơi
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangeMode('1v1')}
+                  className={`px-3 py-2 rounded-lg border text-left transition cursor-pointer ${
+                    mode === '1v1'
+                      ? 'bg-rose-950/70 border-rose-500 text-rose-100'
+                      : 'bg-[#181828] border-slate-700/70 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  <div className="text-sm font-bold flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-amber-400" /> 1v1 Đấu Đơn
+                  </div>
+                  <div className="text-[11px] text-slate-300/80">Kite 240s để thắng</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeMode('1v4')}
+                  className={`px-3 py-2 rounded-lg border text-left transition cursor-pointer ${
+                    mode === '1v4'
+                      ? 'bg-indigo-950/70 border-indigo-400 text-indigo-100'
+                      : 'bg-[#181828] border-slate-700/70 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  <div className="text-sm font-bold flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-sky-400" /> 1v4 Sinh Tồn
+                  </div>
+                  <div className="text-[11px] text-slate-300/80">5 Máy · Cổng Thoát</div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+                Hình Thức
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangePlayFormat('solo_vs_ai')}
+                  className={`px-3 py-2 rounded-lg border text-left transition cursor-pointer ${
+                    playFormat === 'solo_vs_ai'
+                      ? 'bg-amber-950/60 border-amber-500 text-amber-100'
+                      : 'bg-[#181828] border-slate-700/70 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  <div className="text-sm font-bold">Đấu Với Bot</div>
+                  <div className="text-[11px] text-slate-300/80">Chơi ngay tức thì</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePlayFormat('online')}
+                  className={`px-3 py-2 rounded-lg border text-left transition cursor-pointer ${
+                    playFormat === 'online'
+                      ? 'bg-emerald-950/60 border-emerald-500 text-emerald-100'
+                      : 'bg-[#181828] border-slate-700/70 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  <div className="text-sm font-bold">Với Bạn Bè</div>
+                  <div className="text-[11px] text-slate-300/80">Phòng Online (WS)</div>
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Shop Name Input */}
-          <div className="mb-4">
-            <label
-              htmlFor="shop-name-input"
-              className="block text-xs font-semibold text-[#F5E6D3] mb-1.5"
-            >
-              Tên quán của tụi mình
-            </label>
-            <input
-              id="shop-name-input"
-              type="text"
-              maxLength={28}
-              value={shopName}
-              onChange={(e) => onChangeShopName(e.target.value)}
-              placeholder="Ví dụ: Cà Phê Sữa Sài Gòn"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#1F1510] border border-[#8B5A2B]/60 text-[#FBF6EE] placeholder-[#8B735B] text-base font-medium focus:outline-none focus:border-[#F59E0B]"
-            />
+          {/* Player Name & Role Switch */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-5">
+              <label className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1 font-semibold">
+                Tên Người Chơi
+              </label>
+              <input
+                type="text"
+                maxLength={18}
+                value={playerName}
+                onChange={(e) => onChangePlayerName(e.target.value)}
+                placeholder="Nhập tên..."
+                className="w-full px-3 py-2 rounded-lg bg-[#0d0d17] border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div className="sm:col-span-7">
+              <span className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1 font-semibold">
+                Chọn Phe
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangeRole('survivor')}
+                  className={`px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    role === 'survivor'
+                      ? 'bg-sky-950/75 border-sky-400 text-sky-100'
+                      : 'bg-[#181828] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <Wind className="w-3.5 h-3.5" /> Người Sinh Tồn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeRole('hunter')}
+                  className={`px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    role === 'hunter'
+                      ? 'bg-rose-950/80 border-rose-500 text-rose-100'
+                      : 'bg-[#181828] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <Crosshair className="w-3.5 h-3.5" /> Geisha Thợ Săn
+                </button>
+              </div>
+            </div>
           </div>
 
-          {/* Mode Switcher: Local vs Online Co-op */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#1F1510] rounded-xl border border-[#8B5A2B]/35 mb-4">
-            <button
-              type="button"
-              onClick={() => onChangePlayMode('local')}
-              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                playMode === 'local'
-                  ? 'bg-[#D97706] text-[#FFFDF9]'
-                  : 'text-[#D6C7B2] hover:text-white'
-              }`}
-            >
-              <Users className="w-4 h-4 shrink-0" />
-              <span>Chơi Tại Chỗ (1–4P)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangePlayMode('online')}
-              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                playMode === 'online'
-                  ? 'bg-[#15803D] text-[#FFFDF9]'
-                  : 'text-[#D6C7B2] hover:text-white'
-              }`}
-            >
-              <Wifi className="w-4 h-4 shrink-0" />
-              <span>Phòng Online Co-op</span>
-            </button>
-          </div>
-
-          {playMode === 'local' ? (
-            <>
-              {/* 1-4 Player Count & Difficulty Scaling */}
-              <div className="mb-4">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#F5E6D3] mb-1.5">
-                  <span>Số người chơi & Độ khó tự động</span>
-                  <span className="text-[#FBBF24]">{diff.label}</span>
-                </div>
-                <div className="grid grid-cols-4 gap-2 mb-2.5">
-                  {[1, 2, 3, 4].map((cnt) => (
+          {/* Character Selector */}
+          <div>
+            <span className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+              {role === 'survivor' ? 'Chọn Người Sinh Tồn (3 Nhân Vật)' : 'Thợ Săn Duy Nhất'}
+            </span>
+            {role === 'survivor' ? (
+              <div className="grid grid-cols-3 gap-2">
+                {SURVIVOR_LIST.map((sid) => {
+                  const p = CHARACTER_PROFILES[sid];
+                  const selected = characterId === sid;
+                  return (
                     <button
-                      key={cnt}
+                      key={sid}
                       type="button"
-                      onClick={() => onChangePlayerCount(cnt)}
-                      className={`py-2 px-2 rounded-xl border text-sm font-bold transition-colors whitespace-nowrap ${
-                        playerCount === cnt
-                          ? 'bg-[#FEF3C7] text-[#3B2316] border-[#F59E0B]'
-                          : 'bg-[#1F1510] text-[#D6C7B2] border-[#8B5A2B]/40 hover:border-[#D97706]'
+                      onClick={() => onChangeCharacter(sid)}
+                      className={`p-2.5 rounded-lg border text-left transition cursor-pointer ${
+                        selected
+                          ? 'bg-amber-950/45 border-amber-400 text-slate-100'
+                          : 'bg-[#181828] border-slate-700/80 text-slate-300 hover:border-slate-500'
                       }`}
                     >
-                      {cnt} Người
+                      <div className="flex items-center gap-1.5 text-xs font-bold">
+                        {charIcon(sid)}
+                        <span className="truncate">{p.name}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 truncate">{p.skillName}</div>
                     </button>
-                  ))}
-                </div>
-                <div className="bg-[#1F1510]/85 border border-[#8B5A2B]/30 rounded-xl px-3.5 py-2.5 text-xs text-[#E7D8C5] space-y-1">
-                  <div className="flex items-center justify-between font-medium">
-                    <span>{diff.description}</span>
-                  </div>
-                  <div className="flex items-center gap-3 text-[#FBBF24] font-mono tabular-nums pt-0.5">
-                    <span>Khách ngày: {diff.totalCustomers}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Tối đa cùng lúc: {diff.maxConcurrent}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Thưởng: ×{diff.rewardMultiplier.toFixed(2)}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#B8A68E] pt-1">
-                    {PLAYER_PALETTES.slice(0, playerCount).map((p) => (
-                      <span key={p.label}>{p.label}</span>
-                    ))}
-                  </div>
-                </div>
+                  );
+                })}
               </div>
-
-              {/* Start Buttons */}
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                {savedDay > 1 ? (
-                  <>
-                    <button
-                      type="button"
-                      data-start="true"
-                      onClick={() => onStartGame(true)}
-                      className="flex-1 flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-[#FFFDF9] font-bold text-base transition-colors whitespace-nowrap"
-                    >
-                      <Play className="w-4 h-4 shrink-0" />
-                      <span>Tiếp Tục Ngày {savedDay} ({savedMoney} xu)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onResetSave}
-                      title="Bắt đầu lại từ Ngày 1"
-                      className="flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl bg-[#1F1510] hover:bg-[#3B2316] border border-[#8B5A2B]/50 text-[#E7D8C5] font-semibold text-sm transition-colors whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-4 h-4 shrink-0" />
-                      <span>Mở Mới</span>
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    data-start="true"
-                    onClick={() => onStartGame(false)}
-                    className="w-full flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-[#FFFDF9] font-bold text-base transition-colors whitespace-nowrap"
-                  >
-                    <Play className="w-4 h-4 shrink-0" />
-                    <span>Mở Quán Ngay</span>
-                  </button>
-                )}
-              </div>
-            </>
-          ) : (
-            /* Online Co-op Room Panel */
-            <div className="space-y-3">
-              {!onlineRoom ? (
-                <>
+            ) : (
+              <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/70 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Skull className="w-5 h-5 text-rose-400" />
                   <div>
-                    <label
-                      htmlFor="player-name-input"
-                      className="block text-xs font-semibold text-[#F5E6D3] mb-1"
-                    >
-                      Tên của bạn trong phòng
-                    </label>
-                    <input
-                      id="player-name-input"
-                      type="text"
-                      maxLength={18}
-                      value={playerNameInput}
-                      onChange={(e) => onPlayerNameInput(e.target.value)}
-                      placeholder="Barista Minh"
-                      className="w-full px-3 py-2 rounded-xl bg-[#1F1510] border border-[#8B5A2B]/50 text-[#FBF6EE] text-sm focus:outline-none focus:border-[#16A34A]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={onCreateOnlineRoom}
-                      className="py-2.5 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm transition-colors whitespace-nowrap"
-                    >
-                      Tạo Phòng Mới
-                    </button>
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        maxLength={4}
-                        value={joinCodeInput}
-                        onChange={(e) => onJoinCodeInput(e.target.value.toUpperCase())}
-                        placeholder="Mã phòng"
-                        aria-label="Mã phòng"
-                        className="w-full px-3 py-2 rounded-xl bg-[#1F1510] border border-[#8B5A2B]/50 text-[#FBF6EE] text-sm font-mono uppercase focus:outline-none focus:border-[#16A34A]"
-                      />
-                      <button
-                        type="button"
-                        onClick={onJoinOnlineRoom}
-                        className="py-2 px-4 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-sm transition-colors whitespace-nowrap shrink-0"
-                      >
-                        Vào
-                      </button>
+                    <div className="text-sm font-bold text-rose-100">Geisha · Michiko (Hồng Điệp)</div>
+                    <div className="text-xs text-rose-200/75">
+                      Lướt Sát Na xuyên vật cản · Thả Yến Vĩ Điệp · Hồi đòn 2.0s chuẩn
                     </div>
                   </div>
-                  {onlineError && (
-                    <p className="text-xs text-[#FCA5A5] font-medium">{onlineError}</p>
-                  )}
-                </>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Talent Selection */}
+          <div>
+            <span className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+              Nhánh Thiên Phú
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {roleTalents.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onChangeTalent(t.id)}
+                  className={`p-2.5 rounded-lg border text-left cursor-pointer ${
+                    talentId === t.id
+                      ? 'bg-[#221c33] border-amber-400 text-amber-100'
+                      : 'bg-[#171725] border-slate-700/70 text-slate-300'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{t.name}</div>
+                  <div className="text-[11px] text-slate-400 leading-snug mt-0.5">{t.description}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Online Room Controls when PlayFormat === 'online' */}
+          {playFormat === 'online' && (
+            <div className="p-3.5 rounded-lg bg-[#0d0d17] border border-emerald-700/50 space-y-2.5">
+              {!onlineRoom ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onCreateRoom}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Tạo Phòng Mới
+                  </button>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={joinCode}
+                    onChange={(e) => onChangeJoinCode(e.target.value.toUpperCase())}
+                    placeholder="MÃ PHÒNG"
+                    className="w-28 px-3 py-2 rounded-lg bg-[#161625] border border-slate-700 text-amber-300 font-mono text-xs uppercase tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    onClick={onJoinRoom}
+                    className="px-3.5 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Vào Phòng
+                  </button>
+                </div>
               ) : (
-                <div className="bg-[#1F1510] border border-[#15803D]/60 rounded-xl p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-[#D6C7B2]">
-                      Mã phòng: <strong className="text-base font-mono text-[#FBBF24]">{onlineRoom.code}</strong>
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="text-emerald-300 font-bold">
+                      Mã Phòng: <span className="font-mono text-amber-300 text-sm tracking-widest">{onlineRoom.code}</span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={onLeaveOnlineRoom}
-                      className="text-xs text-[#FCA5A5] hover:underline"
-                    >
-                      Rời phòng
-                    </button>
+                    <span className="text-slate-400 tabular-nums">
+                      {onlineRoom.members.length} / {onlineRoom.mode === '1v1' ? 2 : 5} người (Bot tự bù ô trống)
+                    </span>
                   </div>
-                  <div className="space-y-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {onlineRoom.members.map((m) => (
                       <div
                         key={m.clientId}
-                        className="flex items-center justify-between text-xs py-1 px-2.5 rounded-lg bg-[#2D1E17]"
+                        className="px-2.5 py-1.5 rounded bg-[#181828] border border-slate-700 text-[11px] flex items-center justify-between"
                       >
-                        <span className="font-semibold text-[#FBF6EE]">
-                          P{m.playerSlot} · {m.name}
-                        </span>
-                        <span className="text-[#B8A68E]">
-                          {m.clientId === onlineRoom.hostClientId ? 'Chủ quán' : 'Đồng đội'}
+                        <span className="truncate font-semibold text-slate-200">{m.name}</span>
+                        <span className={m.role === 'hunter' ? 'text-rose-400 font-bold' : 'text-sky-300'}>
+                          {CHARACTER_PROFILES[m.characterId].name}
                         </span>
                       </div>
                     ))}
                   </div>
-                  {isHost ? (
-                    <button
-                      type="button"
-                      data-start="true"
-                      onClick={onStartOnlineRoom}
-                      className="w-full py-2.5 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm transition-colors"
-                    >
-                      Mở Quán Online ({onlineRoom.members.length} Người)
-                    </button>
-                  ) : (
-                    <p className="text-xs text-center text-[#FBBF24]">
-                      Đang chờ chủ quán bấm Mở Quán...
-                    </p>
-                  )}
                 </div>
               )}
+              {lobbyError && <p className="text-xs text-rose-400 font-medium">{lobbyError}</p>}
             </div>
           )}
         </div>
+
+        {/* Right Character Dossier & Primary Start CTA */}
+        <div className="lg:col-span-5 bg-[#14121f]/95 border border-amber-700/35 rounded-xl p-5 flex flex-col justify-between shadow-2xl">
+          <div className="space-y-4">
+            <div className="border-b border-amber-700/30 pb-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] uppercase tracking-widest text-amber-400 font-semibold">
+                  Hồ Sơ Nhân Vật
+                </span>
+                <span className="text-xs font-semibold text-slate-400">{activeProfile.title}</span>
+              </div>
+              <h2 className="font-display text-2xl font-bold text-slate-100 mt-1 flex items-center gap-2">
+                {charIcon(characterId)}
+                <span>{activeProfile.name}</span>
+              </h2>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-[#0d0d16] border border-slate-800 space-y-1.5">
+              <div className="text-xs font-bold text-amber-300">
+                Kỹ Năng Chính: {activeProfile.skillName}
+              </div>
+              <div className="text-[11px] font-mono text-slate-400">{activeProfile.skillKeyHint}</div>
+              <p className="text-xs text-slate-200 leading-relaxed">{activeProfile.skillSummary}</p>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-[#0d0d16] border border-slate-800 space-y-1.5">
+              <div className="text-xs font-bold text-rose-300">Đặc Tính Nội Tại</div>
+              <p className="text-xs text-slate-300 leading-relaxed">{activeProfile.passiveText}</p>
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#1a1524] border border-amber-800/30 text-xs text-slate-300 space-y-1">
+              <div className="font-bold text-amber-200">Luật & Điều Khiển Nhanh</div>
+              {mode === '1v1' ? (
+                <p>
+                  <strong className="text-amber-300">Luật 1v1:</strong> Sur kite đủ{' '}
+                  <strong className="text-slate-100 tabular-nums">240 giây</strong> sẽ thắng! Geisha hạ Sur trước 240s thắng, mỗi đòn chém trúng hồi đòn <strong className="text-rose-300 tabular-nums">2.0s</strong>.
+                </p>
+              ) : (
+                <p>
+                  <strong className="text-sky-300">Luật 1v4:</strong> Giải mã 5 máy mật mã mở Cổng Thoát. Geisha trói Sur lên Ghế Tên Lửa để loại!
+                </p>
+              )}
+              <p className="text-[11px] text-slate-400 pt-1">
+                WASD di chuyển · [E/Space] Đẩy Pallet / Nhảy Cửa Sổ / Phá Ván · [F] Kỹ năng ·{' '}
+                {role === 'hunter' ? '[Chuột Trái/J] Chém · [R] Thả Bướm' : '[Q] Nhìn Mặt Geisha'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-start="true"
+            disabled={playFormat === 'online' && Boolean(onlineRoom) && !isHost}
+            onClick={onStartMatch}
+            className="mt-5 w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-rose-800 via-red-700 to-amber-700 hover:from-rose-700 hover:to-amber-600 disabled:opacity-50 text-white font-display font-bold text-base tracking-wider uppercase shadow-lg border border-amber-400/40 cursor-pointer transition"
+          >
+            {playFormat === 'online' && onlineRoom && !isHost
+              ? 'Đang Chờ Chủ Phòng Bắt Đầu...'
+              : 'Vào Trang Viên Bắt Đầu'}
+          </button>
+        </div>
       </div>
 
-      {/* Bottom single-line flat control hints */}
-      <div className="relative z-10 text-xs text-[#D6C7B2] flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span>WASD / Click: Di chuyển (P1)</span>
-        <span aria-hidden="true">·</span>
-        <span>E / Space: Lấy nguyên liệu & Pha chế</span>
-        <span aria-hidden="true">·</span>
-        <span>Shift: Lướt nhanh</span>
-        <span aria-hidden="true">·</span>
-        <span>Tab: Mở Điện Thoại Đặt Hàng</span>
-        <span aria-hidden="true">·</span>
-        <span>Esc: Tạm dừng</span>
+      {/* Bottom Controls Legend */}
+      <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+        <span>Chướng ngại vật: 8 Cửa Sổ · 14 Ván Pallet (Choáng 2.5s) · Bụi ẩn thân · Đèn Lồng Ma</span>
+        <span>Hỗ trợ Chơi Đơn vs Bot AI & Co-op Online cùng bạn bè</span>
       </div>
     </div>
   );

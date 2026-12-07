@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Fraunces", Georgia, serif;
+  --font-display: "Cinzel", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
@@ -15,8 +15,8 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #1f1510;
-    color: #fbf6ee;
+    background-color: #0b0b12;
+    color: #f1ede6;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     user-select: none;
@@ -27,22 +27,21 @@
   }
 }
 
-/* Custom subtle scrollbar for shop/ledger modals */
-.cafe-scroll::-webkit-scrollbar {
+.manor-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.cafe-scroll::-webkit-scrollbar-track {
-  background: rgba(45, 30, 23, 0.08);
+.manor-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 16, 26, 0.4);
   border-radius: 3px;
 }
 
-.cafe-scroll::-webkit-scrollbar-thumb {
-  background: rgba(139, 90, 43, 0.38);
+.manor-scroll::-webkit-scrollbar-thumb {
+  background: rgba(180, 142, 94, 0.35);
   border-radius: 3px;
 }
 
-.cafe-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(139, 90, 43, 0.6);
+.manor-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(180, 142, 94, 0.6);
 }

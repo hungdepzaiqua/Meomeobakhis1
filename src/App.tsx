@@ -1,555 +1,210 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { DaySummaryShopModal } from './components/DaySummaryShopModal';
-import { GameHud } from './components/GameHud';
-import { SmartphoneModal } from './components/SmartphoneModal';
-import { OnlineRoomInfo, TitleScreen } from './components/TitleScreen';
-import { PHONE_SUPPLY_CATALOG } from './game/cafeData';
-import {
-  buyDecoration,
-  buySupplyPack,
-  buyUpgrade,
-  createInitialCafeState,
-  getDifficultyConfig,
-  getWeatherForDay,
-} from './game/cafeLogic';
-import { renderCafeWorld } from './game/cafeRenderer';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MatchHud } from './components/MatchHud';
+import { MatchResultModal } from './components/MatchResultModal';
+import { TitleScreen } from './components/TitleScreen';
+import { idvAudio } from './game/idvAudio';
+import { renderIdvWorld } from './game/idvRenderer';
 import type {
-  CafePersistentState,
-  DaySummaryData,
-  DecorationId,
+  CharacterId,
   GamePhase,
-  IngredientId,
-  PlayMode,
-  UpgradeId,
-} from './game/cafeTypes';
+  MatchMode,
+  MatchResultSummary,
+  OnlineLobbyRoom,
+  PlayFormat,
+  RoleType,
+  TalentId,
+} from './game/idvTypes';
 import {
-  CafeWorldSimulation,
-  HudSnapshot,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
-} from './game/cafeWorld';
-import { soundFx } from './game/soundFx';
+  type HudSnapshot,
+  IdvWorldSimulation,
+  type NetWorldSnapshot,
+  type PlayerActionType,
+} from './game/idvWorld';
 
-const STORAGE_KEY = 'cafe_sua_coop_save_v1';
-
-function loadSavedState(): CafePersistentState | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CafePersistentState;
-    if (!parsed || typeof parsed.day !== 'number' || !parsed.stock) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function saveState(state: CafePersistentState) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
-  }
+function computeHudSignature(h: HudSnapshot): string {
+  const sSig = h.survivors
+    .map((s) => `${s.id}:${s.health}:${s.state}:${s.chairCount}`)
+    .join('|');
+  return [
+    h.mode,
+    Math.floor(h.elapsedSec * 2),
+    h.ciphersDone,
+    h.localHealth,
+    h.localState,
+    h.localSkillCharges,
+    Math.round(h.localSkillCooldown * 5),
+    h.localPerfumeActive ? 1 : 0,
+    h.localHealingSelf ? Math.round(h.localSelfHealProgress * 20) : -1,
+    h.localStareActive ? 1 : 0,
+    Math.round(h.hunterRecoveryTimer * 5),
+    Math.round(h.hunterStunTimer * 5),
+    h.hunterForm,
+    h.beingStaredAt ? 1 : 0,
+    h.promptText ?? '',
+    sSig,
+  ].join('#');
 }
 
 export default function App() {
-  const initialSaved = useRef(loadSavedState()).current;
-  const [persistent, setPersistent] = useState<CafePersistentState>(
-    () => initialSaved ?? createInitialCafeState('Cà Phê Sữa Phố Nhỏ'),
-  );
-  const [shopNameInput, setShopNameInput] = useState<string>(
-    initialSaved?.shopName ?? 'Cà Phê Sữa Phố Nhỏ',
-  );
-  const [playerCount, setPlayerCount] = useState<number>(2);
-  const [playMode, setPlayMode] = useState<PlayMode>('local');
-  const [phase, setPhase] = useState<GamePhase>('title');
-  const [phoneOpen, setPhoneOpen] = useState<boolean>(false);
-  const [muted, setMuted] = useState<boolean>(false);
-  const [bgmEnabled, setBgmEnabled] = useState<boolean>(true);
-  const [daySummary, setDaySummary] = useState<DaySummaryData | null>(null);
-  const [flashSaleId, setFlashSaleId] = useState<Exclude<IngredientId, 'ice'>>('milk');
-
-  // Online Co-op State
-  const [myClientId] = useState<string>(() => `cli_${Math.random().toString(36).slice(2, 9)}`);
-  const [onlineRoom, setOnlineRoom] = useState<OnlineRoomInfo | null>(null);
-  const [myOnlineSlot, setMyOnlineSlot] = useState<number>(1);
-  const [onlineError, setOnlineError] = useState<string | null>(null);
-  const [joinCodeInput, setJoinCodeInput] = useState<string>('');
-  const [playerNameInput, setPlayerNameInput] = useState<string>('Barista Chủ Quán');
-  const wsRef = useRef<WebSocket | null>(null);
-
-  const [hud, setHud] = useState<HudSnapshot>(() => ({
-    money: persistent.money,
-    day: persistent.day,
-    reputation: persistent.reputation,
-    servedCount: 0,
-    totalCustomers: getDifficultyConfig(playerCount, persistent.day).totalCustomers,
-    combo: 0,
-    feverActive: false,
-    viralTimer: 0,
-    weather: getWeatherForDay(persistent.day),
-    stock: { ...persistent.stock },
-    lowStockKeys: [],
-    activeEventText: null,
-  }));
-
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const simRef = useRef<CafeWorldSimulation | null>(null);
-  const phaseRef = useRef<GamePhase>(phase);
-  const phoneOpenRef = useRef<boolean>(phoneOpen);
-  const onlineRoomRef = useRef<OnlineRoomInfo | null>(onlineRoom);
-  const myOnlineSlotRef = useRef<number>(myOnlineSlot);
+  const worldRef = useRef<IdvWorldSimulation | null>(null);
+  const keysRef = useRef<Set<string>>(new Set());
+  const phaseRef = useRef<GamePhase>('title');
+  const wsRef = useRef<WebSocket | null>(null);
+  const onlineRoomRef = useRef<OnlineLobbyRoom | null>(null);
+  const localClientIdRef = useRef<string>(`c_${Math.random().toString(36).slice(2, 9)}`);
+
+  const [phase, setPhase] = useState<GamePhase>('title');
+  const [mode, setMode] = useState<MatchMode>('1v1');
+  const [playFormat, setPlayFormat] = useState<PlayFormat>('solo_vs_ai');
+  const [role, setRole] = useState<RoleType>('survivor');
+  const [characterId, setCharacterId] = useState<CharacterId>('perfumer');
+  const [talentId, setTalentId] = useState<TalentId>('broken_windows');
+  const [playerName, setPlayerName] = useState<string>('Vera Nair');
+
+  const [muted, setMuted] = useState(false);
+  const [bgmEnabled, setBgmEnabled] = useState(true);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [result, setResult] = useState<MatchResultSummary | null>(null);
+
+  const [onlineRoom, setOnlineRoom] = useState<OnlineLobbyRoom | null>(null);
+  const [joinCode, setJoinCode] = useState('');
+  const [lobbyError, setLobbyError] = useState<string | null>(null);
 
   useEffect(() => {
     phaseRef.current = phase;
-    document.body.dataset.state = phase;
-    if (phase === 'playing' && !muted && bgmEnabled) {
-      soundFx.unlock();
-      soundFx.startBgm();
-    } else {
-      soundFx.stopBgm();
-    }
-  }, [phase, muted, bgmEnabled]);
-
-  useEffect(() => {
-    const unlockOnce = () => {
-      soundFx.unlock();
-      if (phaseRef.current === 'playing' && !soundFx.isMuted() && soundFx.isBgmEnabled()) {
-        soundFx.startBgm();
-      }
-    };
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('keydown', unlockOnce, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
-      soundFx.stopBgm();
-    };
-  }, []);
-
-  useEffect(() => {
-    phoneOpenRef.current = phoneOpen;
-  }, [phoneOpen]);
+  }, [phase]);
 
   useEffect(() => {
     onlineRoomRef.current = onlineRoom;
   }, [onlineRoom]);
 
-  useEffect(() => {
-    myOnlineSlotRef.current = myOnlineSlot;
-  }, [myOnlineSlot]);
+  // Keep talent & character aligned when switching Role
+  const handleRoleChange = useCallback((nextRole: RoleType) => {
+    setRole(nextRole);
+    if (nextRole === 'hunter') {
+      setCharacterId('geisha');
+      setTalentId('detention');
+      setPlayerName((prev) => (prev === 'Vera Nair' ? 'Michiko · Geisha' : prev));
+    } else {
+      setCharacterId((prev) => (prev === 'geisha' ? 'perfumer' : prev));
+      setTalentId('broken_windows');
+      setPlayerName((prev) => (prev === 'Michiko · Geisha' ? 'Vera Nair' : prev));
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN && onlineRoomRef.current) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'room:select',
+          role: nextRole,
+          characterId: nextRole === 'hunter' ? 'geisha' : 'perfumer',
+        }),
+      );
+    }
+  }, []);
 
-  const buildSimulation = useCallback(
-    (stateToUse: CafePersistentState, pCount: number) => {
-      const sim = new CafeWorldSimulation(stateToUse, pCount, {
-        onHudUpdate: (nextHud) => setHud(nextHud),
-        onStockChange: (nextStock, nextMoney) => {
-          setPersistent((prev) => {
-            const updated = { ...prev, stock: nextStock, money: nextMoney };
-            saveState(updated);
-            return updated;
-          });
+  const handleCharacterChange = useCallback((nextChar: CharacterId) => {
+    setCharacterId(nextChar);
+    if (wsRef.current?.readyState === WebSocket.OPEN && onlineRoomRef.current) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'room:select',
+          role,
+          characterId: nextChar,
+        }),
+      );
+    }
+  }, [role]);
+
+  const handleModeChange = useCallback((nextMode: MatchMode) => {
+    setMode(nextMode);
+    if (wsRef.current?.readyState === WebSocket.OPEN && onlineRoomRef.current) {
+      wsRef.current.send(JSON.stringify({ type: 'room:mode', mode: nextMode }));
+    }
+  }, []);
+
+  const startLocalWorld = useCallback(
+    (params: {
+      matchMode: MatchMode;
+      localSlot: number;
+      localRole: RoleType;
+      localChar: CharacterId;
+      localTalent: TalentId;
+      localName: string;
+      onlineSlots?: Array<{
+        playerSlot: number;
+        name: string;
+        role: RoleType;
+        characterId: CharacterId;
+      }>;
+      isHost: boolean;
+    }) => {
+      idvAudio.unlock();
+      idvAudio.startChaseEngine();
+
+      const sim = new IdvWorldSimulation(
+        {
+          mode: params.matchMode,
+          localSlot: params.localSlot,
+          localRole: params.localRole,
+          localCharacter: params.localChar,
+          localTalent: params.localTalent,
+          localName: params.localName,
+          onlineSlots: params.onlineSlots,
         },
-        onOpenPhone: () => setPhoneOpen(true),
-        onDayComplete: (summary, updatedPersistent) => {
-          setDaySummary(summary);
-          setPersistent(updatedPersistent);
-          saveState(updatedPersistent);
-          setPhoneOpen(false);
-          setPhase('day_summary');
-        },
-        onGameOver: (summary, updatedPersistent) => {
-          setDaySummary(summary);
-          setPersistent(updatedPersistent);
-          saveState(updatedPersistent);
-          setPhoneOpen(false);
-          setPhase('gameover');
-        },
-      });
-      simRef.current = sim;
-      const salePool = PHONE_SUPPLY_CATALOG;
-      setFlashSaleId(salePool[(stateToUse.day - 1) % salePool.length].id);
-      return sim;
+        params.isHost,
+      );
+
+      worldRef.current = sim;
+      setResult(null);
+      setHud(sim.getHudSnapshot());
+      setPhase('playing');
     },
     [],
   );
 
-  // Initialize title preview simulation & handle ?autostart=1
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const shouldAutostart = params.get('autostart') === '1';
-
-    const initialSim = buildSimulation(persistent, playerCount);
-    simRef.current = initialSim;
-
-    if (shouldAutostart) {
-      setPhase('playing');
-    }
-
-    // Expose safe test hook for end-of-day verification if needed
-    (window as unknown as Record<string, unknown>).__cafeFinishDay = () => {
-      simRef.current?.forceFinishDayForTest();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Build ambient background chase world for the Title screen
+  const initAmbientTitleWorld = useCallback(() => {
+    const ambient = new IdvWorldSimulation(
+      {
+        mode: '1v1',
+        localSlot: 1,
+        localRole: 'survivor',
+        localCharacter: 'perfumer',
+        localTalent: 'broken_windows',
+        localName: 'Hương Sư',
+      },
+      true,
+    );
+    // Let bots run ambient chase loop on Title
+    const sur = ambient.actors.find((a) => a.role === 'survivor');
+    if (sur) sur.isBot = true;
+    worldRef.current = ambient;
   }, []);
 
-  // Update shop name live on title screen signboard
-  const handleShopNameChange = (nextName: string) => {
-    setShopNameInput(nextName);
-    const clean = nextName.trim() || 'Cà Phê Sữa Phố Nhỏ';
-    setPersistent((prev) => {
-      const updated = { ...prev, shopName: clean };
-      if (simRef.current) {
-        simRef.current.persistent.shopName = clean;
-      }
-      return updated;
-    });
-    if (onlineRoom && onlineRoom.hostClientId === myClientId && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'room:shop_name', shopName: clean }));
-    }
-  };
-
-  // Start local or online day
-  const startDay = useCallback(
-    (stateOverride: CafePersistentState, countOverride: number) => {
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      const nextState = {
-        ...stateOverride,
-        shopName: shopNameInput.trim() || stateOverride.shopName || 'Cà Phê Sữa Phố Nhỏ',
-      };
-      setPersistent(nextState);
-      saveState(nextState);
-      soundFx.unlock();
-      setDaySummary(null);
-      setPhoneOpen(false);
-      buildSimulation(nextState, countOverride);
-      setPhase('playing');
-    },
-    [buildSimulation, shopNameInput],
-  );
-
-  const handleStartFromTitle = useCallback(
-    (useSaved: boolean) => {
-      const base = useSaved
-        ? persistent
-        : createInitialCafeState(shopNameInput);
-      startDay(base, playerCount);
-    },
-    [persistent, playerCount, shopNameInput, startDay],
-  );
-
-  const handleResetSave = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    const fresh = createInitialCafeState(shopNameInput);
-    setPersistent(fresh);
-    buildSimulation(fresh, playerCount);
-  };
-
-  // Main 60 FPS Canvas Simulation + Render Loop (mounted once!)
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
+    initAmbientTitleWorld();
 
-    let needsModalRedraw = true;
-    let lastModalSignature = '';
-
-    const isHeadless = Boolean(
-      navigator.webdriver || /HeadlessChrome/i.test(navigator.userAgent),
-    );
-
-    const resizeCanvas = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const dpr = isHeadless ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      canvas.width = Math.max(1, Math.floor(w * dpr));
-      canvas.height = Math.max(1, Math.floor(h * dpr));
-      needsModalRedraw = true;
-    };
-
-    resizeCanvas();
-    const ro = new ResizeObserver(resizeCanvas);
-    if (canvas.parentElement) ro.observe(canvas.parentElement);
-
-    let rafId = 0;
-    let timeoutId = 0;
-    let disposed = false;
-    let lastTime = performance.now();
-    let syncTimer = 0;
-
-    const scheduleNext = (renderCostMs: number, didRender: boolean) => {
-      if (disposed) return;
-      if (!didRender) {
-        timeoutId = window.setTimeout(() => {
-          if (!disposed) loop(performance.now());
-        }, 120);
-      } else if (isHeadless) {
-        const delay = phaseRef.current === 'title' ? 90 : 48;
-        timeoutId = window.setTimeout(() => {
-          if (!disposed) rafId = requestAnimationFrame(loop);
-        }, delay);
-      } else if (renderCostMs > 8) {
-        timeoutId = window.setTimeout(() => {
-          if (!disposed) rafId = requestAnimationFrame(loop);
-        }, 16);
-      } else {
-        rafId = requestAnimationFrame(loop);
-      }
-    };
-
-    const loop = (now: number) => {
-      if (disposed) return;
-      const frameStart = performance.now();
-      const rawDt = Math.max(0, (now - lastTime) / 1000);
-      lastTime = now;
-
-      const sim = simRef.current;
-      let didRender = false;
-      if (sim) {
-        const curPhase = phaseRef.current;
-        const isModalCovering = phoneOpenRef.current || curPhase === 'paused' || curPhase === 'day_summary' || curPhase === 'gameover';
-        const modalSig = `${curPhase}|${phoneOpenRef.current}|${sim.persistent.shopName}|${sim.persistent.decorations.length}|${sim.players.length}`;
-
-        if (modalSig !== lastModalSignature) {
-          lastModalSignature = modalSig;
-          needsModalRedraw = true;
-        }
-
-        if (curPhase === 'playing' && !phoneOpenRef.current) {
-          const room = onlineRoomRef.current;
-          const isOnlineGuest = Boolean(room && room.hostClientId !== myClientId);
-          if (!isOnlineGuest) {
-            sim.step(rawDt);
-          } else {
-            sim.time += Math.min(rawDt, 0.05);
-          }
-
-          if (room && room.hostClientId === myClientId && wsRef.current?.readyState === WebSocket.OPEN) {
-            syncTimer += rawDt;
-            if (syncTimer >= 0.066) {
-              syncTimer = 0;
-              wsRef.current.send(
-                JSON.stringify({
-                  type: 'world:snapshot',
-                  snapshot: {
-                    players: sim.players,
-                    customers: sim.customers,
-                    brewStations: sim.brewStations,
-                    passSlots: sim.passSlots,
-                    tables: sim.tables,
-                    persistent: sim.persistent,
-                    combo: sim.combo,
-                    viralTimer: sim.viralTimer,
-                    scooter: sim.scooter,
-                  },
-                }),
-              );
-            }
-          }
-          renderCafeWorld(ctx, sim, canvas.width, canvas.height);
-          didRender = true;
-        } else if (curPhase === 'title') {
-          sim.time += Math.min(rawDt, 0.05);
-          renderCafeWorld(ctx, sim, canvas.width, canvas.height);
-          didRender = true;
-        } else if (isModalCovering && needsModalRedraw) {
-          renderCafeWorld(ctx, sim, canvas.width, canvas.height);
-          needsModalRedraw = false;
-          didRender = true;
-        }
-      }
-
-      const elapsed = didRender ? performance.now() - frameStart : 0;
-      scheduleNext(elapsed, didRender);
-    };
-
-    rafId = requestAnimationFrame(loop);
+    // Support ?autostart=1 for instant 1v1 chase playtest
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      startLocalWorld({
+        matchMode: '1v1',
+        localSlot: 1,
+        localRole: 'survivor',
+        localChar: 'perfumer',
+        localTalent: 'broken_windows',
+        localName: 'Vera Nair',
+        isHost: true,
+      });
+    }
 
     return () => {
-      disposed = true;
-      cancelAnimationFrame(rafId);
-      clearTimeout(timeoutId);
-      ro.disconnect();
+      idvAudio.stopChaseEngine();
+      wsRef.current?.close();
     };
-  }, [myClientId]);
+  }, [initAmbientTitleWorld, startLocalWorld]);
 
-  // Unified Keyboard & Focus-Loss Handling
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-
-      if (phaseRef.current === 'title') {
-        if (!isTyping && (e.code === 'Enter' || e.code === 'Space')) {
-          e.preventDefault();
-          handleStartFromTitle(persistent.day > 1);
-        }
-        return;
-      }
-
-      if (e.code === 'Tab' && phaseRef.current === 'playing') {
-        e.preventDefault();
-        setPhoneOpen((prev) => !prev);
-        simRef.current?.clearInputs();
-        return;
-      }
-
-      if (e.code === 'KeyM' && !isTyping) {
-        setMuted((prev) => {
-          const next = !prev;
-          soundFx.setMuted(next);
-          return next;
-        });
-        return;
-      }
-
-      if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (phoneOpenRef.current) {
-          setPhoneOpen(false);
-          return;
-        }
-        if (phaseRef.current === 'playing') {
-          simRef.current?.clearInputs();
-          setPhase('paused');
-          return;
-        }
-        if (phaseRef.current === 'paused') {
-          setPhase('playing');
-          return;
-        }
-      }
-
-      if (phaseRef.current === 'playing' && !phoneOpenRef.current) {
-        const room = onlineRoomRef.current;
-        if (room && room.hostClientId !== myClientId && wsRef.current?.readyState === WebSocket.OPEN) {
-          // Guest sends directional/action key events to host
-          const dx =
-            (e.code === 'KeyD' || e.code === 'ArrowRight' ? 1 : 0) -
-            (e.code === 'KeyA' || e.code === 'ArrowLeft' ? 1 : 0);
-          const dy =
-            (e.code === 'KeyS' || e.code === 'ArrowDown' ? 1 : 0) -
-            (e.code === 'KeyW' || e.code === 'ArrowUp' ? 1 : 0);
-          wsRef.current.send(
-            JSON.stringify({
-              type: 'player:input',
-              playerSlot: myOnlineSlotRef.current,
-              input: {
-                dx,
-                dy,
-                interact: e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter',
-                dash: e.code === 'ShiftLeft',
-              },
-            }),
-          );
-        } else {
-          simRef.current?.onKeyDown(e.code);
-        }
-      }
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      simRef.current?.onKeyUp(e.code);
-    };
-
-    const onWindowBlur = () => {
-      simRef.current?.clearInputs();
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onWindowBlur);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onWindowBlur);
-    };
-  }, [handleStartFromTitle, myClientId, persistent.day]);
-
-  // Canvas Click -> screenToWorld conversion
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (phaseRef.current !== 'playing' || phoneOpenRef.current) return;
-    const canvas = canvasRef.current;
-    const sim = simRef.current;
-    if (!canvas || !sim) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / WORLD_WIDTH, rect.height / WORLD_HEIGHT);
-    const offsetX = (rect.width - WORLD_WIDTH * scale) / 2;
-    const offsetY = (rect.height - WORLD_HEIGHT * scale) / 2;
-
-    const worldX = (e.clientX - rect.left - offsetX) / scale;
-    const worldY = (e.clientY - rect.top - offsetY) / scale;
-    sim.handleCanvasClick(worldX, worldY);
-  };
-
-  // Smartphone order handler
-  const handleOrderIngredient = (
-    ingredientId: Exclude<IngredientId, 'ice'>,
-    discountPct: number,
-  ) => {
-    const currentSim = simRef.current;
-    const baseState = currentSim ? currentSim.persistent : persistent;
-    const res = buySupplyPack(baseState, ingredientId, discountPct);
-    if (!res.ok) return;
-
-    const packSize = res.state.stock[ingredientId] - baseState.stock[ingredientId];
-    if (currentSim && phase === 'playing') {
-      currentSim.addStockFromPhone(ingredientId, packSize, res.cost);
-    } else {
-      soundFx.phoneOrder();
-    }
-    setPersistent(res.state);
-    saveState(res.state);
-  };
-
-  const handleBuyDecoration = (decoId: DecorationId) => {
-    const res = buyDecoration(persistent, decoId);
-    if (!res.ok) return;
-    soundFx.coin();
-    setPersistent(res.state);
-    saveState(res.state);
-    if (simRef.current) {
-      simRef.current.persistent = structuredClone(res.state);
-    }
-  };
-
-  const handleBuyUpgrade = (upgradeId: UpgradeId) => {
-    const res = buyUpgrade(persistent, upgradeId);
-    if (!res.ok) return;
-    soundFx.coin();
-    setPersistent(res.state);
-    saveState(res.state);
-    if (simRef.current) {
-      simRef.current.persistent = structuredClone(res.state);
-    }
-  };
-
-  const handleNextDay = () => {
-    const nextState: CafePersistentState = {
-      ...persistent,
-      day: persistent.day + 1,
-      reputation: Math.min(100, persistent.reputation + 15),
-    };
-    const count = onlineRoom ? onlineRoom.members.length : playerCount;
-    startDay(nextState, count);
-  };
-
-  const handleRetryDay = () => {
-    const retryState: CafePersistentState = {
-      ...persistent,
-      reputation: 100,
-    };
-    const count = onlineRoom ? onlineRoom.members.length : playerCount;
-    startDay(retryState, count);
-  };
-
-  // WebSocket Online Co-op Handlers
+  // WebSocket setup helper for Online Friends mode
   const ensureSocket = useCallback((): Promise<WebSocket> => {
     return new Promise((resolve, reject) => {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -561,261 +216,448 @@ export default function App() {
       wsRef.current = ws;
 
       ws.onopen = () => resolve(ws);
-      ws.onerror = () => reject(new Error('Không thể kết nối máy chủ Co-op.'));
-      ws.onmessage = (evt) => {
+      ws.onerror = () => reject(new Error('Không kết nối được máy chủ phòng.'));
+      ws.onmessage = (ev) => {
         try {
-          const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
+          const msg = JSON.parse(ev.data as string) as Record<string, unknown>;
           const type = String(msg.type || '');
-          if (type === 'room:joined') {
-            setOnlineError(null);
-            setMyOnlineSlot(Number(msg.playerSlot || 1));
-            const room = msg.room as OnlineRoomInfo;
+
+          if (type === 'room:error') {
+            setLobbyError(String(msg.message || 'Lỗi phòng'));
+          } else if (type === 'room:joined' || type === 'room:update') {
+            setLobbyError(null);
+            const room = msg.room as OnlineLobbyRoom;
             setOnlineRoom(room);
-            setShopNameInput(room.shopName);
-          } else if (type === 'room:update') {
-            const room = msg.room as OnlineRoomInfo;
-            setOnlineRoom(room);
-            setShopNameInput(room.shopName);
-          } else if (type === 'room:error') {
-            setOnlineError(String(msg.message || 'Lỗi phòng chơi.'));
+            setMode(room.mode);
           } else if (type === 'room:started') {
-            const room = msg.room as OnlineRoomInfo;
+            const room = msg.room as OnlineLobbyRoom;
             setOnlineRoom(room);
-            const fresh = createInitialCafeState(room.shopName);
-            startDay(fresh, room.members.length);
-          } else if (type === 'world:snapshot' && simRef.current) {
-            const snap = msg.snapshot as Record<string, unknown>;
-            const sim = simRef.current;
-            sim.players = snap.players as typeof sim.players;
-            sim.customers = snap.customers as typeof sim.customers;
-            sim.brewStations = snap.brewStations as typeof sim.brewStations;
-            sim.passSlots = snap.passSlots as typeof sim.passSlots;
-            sim.tables = snap.tables as typeof sim.tables;
-            sim.persistent = snap.persistent as typeof sim.persistent;
-            sim.combo = Number(snap.combo || 0);
-            sim.viralTimer = Number(snap.viralTimer || 0);
-            sim.scooter = snap.scooter as typeof sim.scooter;
-          } else if (type === 'player:input' && simRef.current) {
-            const slot = Number(msg.playerSlot || 1);
-            const input = msg.input as { dx: number; dy: number; interact: boolean; dash: boolean };
-            simRef.current.setRemotePlayerInput(slot, input);
-          } else if (type === 'player:emote' && simRef.current) {
-            simRef.current.triggerEmote(Number(msg.playerSlot || 1), String(msg.text || ''));
+            const me = room.members.find((m) => m.clientId === localClientIdRef.current);
+            const isHost = room.hostClientId === localClientIdRef.current;
+            startLocalWorld({
+              matchMode: room.mode,
+              localSlot: me ? me.playerSlot : 1,
+              localRole: me ? me.role : 'survivor',
+              localChar: me ? me.characterId : 'perfumer',
+              localTalent: me?.role === 'hunter' ? 'detention' : 'broken_windows',
+              localName: me ? me.name : 'Người Chơi',
+              onlineSlots: room.members.map((m) => ({
+                playerSlot: m.playerSlot,
+                name: m.name,
+                role: m.role,
+                characterId: m.characterId,
+              })),
+              isHost,
+            });
+          } else if (type === 'world:snapshot') {
+            const sim = worldRef.current;
+            if (sim && !sim.isAuthoritativeHost) {
+              sim.applyNetSnapshot(msg.snapshot as NetWorldSnapshot);
+            }
+          } else if (type === 'player:input') {
+            const sim = worldRef.current;
+            if (sim && sim.isAuthoritativeHost) {
+              const slot = Number(msg.playerSlot);
+              const inp = msg.input as { moveX: number; moveY: number };
+              sim.setSlotInput(slot, inp);
+            }
+          } else if (type === 'player:action') {
+            const sim = worldRef.current;
+            if (sim && sim.isAuthoritativeHost) {
+              sim.handleSlotAction(Number(msg.playerSlot), msg.action as PlayerActionType);
+            }
+          } else if (type === 'player:emote') {
+            const sim = worldRef.current;
+            if (sim) {
+              sim.triggerQuickChat(Number(msg.playerSlot), String(msg.text || ''));
+            }
           }
         } catch {
-          // Ignore malformed ws packets
+          // ignore malformed frames
         }
       };
     });
-  }, [startDay]);
+  }, [startLocalWorld]);
 
-  const handleCreateOnlineRoom = async () => {
+  const handleCreateRoom = useCallback(async () => {
     try {
+      setLobbyError(null);
       const ws = await ensureSocket();
       ws.send(
         JSON.stringify({
           type: 'room:create',
-          clientId: myClientId,
-          playerName: playerNameInput.trim() || 'Chủ Quán',
-          shopName: shopNameInput.trim() || 'Cà Phê Sữa Phố Nhỏ',
+          clientId: localClientIdRef.current,
+          playerName,
+          mode,
+          role,
+          characterId,
         }),
       );
-    } catch (err) {
-      setOnlineError(err instanceof Error ? err.message : 'Lỗi kết nối.');
+    } catch {
+      setLobbyError('Không thể kết nối phòng online.');
     }
-  };
+  }, [characterId, ensureSocket, mode, playerName, role]);
 
-  const handleJoinOnlineRoom = async () => {
-    const code = joinCodeInput.trim().toUpperCase();
+  const handleJoinRoom = useCallback(async () => {
+    const code = joinCode.trim().toUpperCase();
     if (code.length < 4) {
-      setOnlineError('Nhập đủ 4 ký tự mã phòng.');
+      setLobbyError('Vui lòng nhập đủ 4 ký tự mã phòng.');
       return;
     }
     try {
+      setLobbyError(null);
       const ws = await ensureSocket();
       ws.send(
         JSON.stringify({
           type: 'room:join',
-          clientId: myClientId,
-          playerName: playerNameInput.trim() || 'Đồng Đội',
           code,
+          clientId: localClientIdRef.current,
+          playerName,
+          role,
+          characterId,
         }),
       );
-    } catch (err) {
-      setOnlineError(err instanceof Error ? err.message : 'Lỗi kết nối.');
+    } catch {
+      setLobbyError('Không thể tham gia phòng.');
     }
-  };
+  }, [characterId, ensureSocket, joinCode, playerName, role]);
 
-  const handleStartOnlineRoom = () => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
+  const handleStartMatch = useCallback(() => {
+    if (playFormat === 'online' && onlineRoom && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'room:start' }));
+      return;
     }
-  };
+    const localSlot = role === 'hunter' ? 0 : 1;
+    startLocalWorld({
+      matchMode: mode,
+      localSlot,
+      localRole: role,
+      localChar: characterId,
+      localTalent: talentId,
+      localName: playerName,
+      isHost: true,
+    });
+  }, [characterId, mode, onlineRoom, playFormat, playerName, role, startLocalWorld, talentId]);
 
-  const handleLeaveOnlineRoom = () => {
-    wsRef.current?.close();
-    wsRef.current = null;
-    setOnlineRoom(null);
-    setOnlineError(null);
-  };
-
-  const handleSendEmote = (text: string) => {
-    const slot = onlineRoom ? myOnlineSlot : 1;
-    simRef.current?.triggerEmote(slot, text);
-    if (onlineRoom && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'player:emote', playerSlot: slot, text }));
+  const dispatchAction = useCallback((action: PlayerActionType) => {
+    const sim = worldRef.current;
+    if (!sim || phaseRef.current !== 'playing') return;
+    if (sim.isAuthoritativeHost) {
+      sim.handleSlotAction(sim.localSlot, action);
+    } else if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'player:action',
+          playerSlot: sim.localSlot,
+          action,
+        }),
+      );
     }
-  };
+  }, []);
+
+  const handleSendQuickChat = useCallback((text: string) => {
+    const sim = worldRef.current;
+    if (!sim) return;
+    sim.triggerQuickChat(sim.localSlot, text);
+    if (wsRef.current?.readyState === WebSocket.OPEN && onlineRoomRef.current) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'player:emote',
+          playerSlot: sim.localSlot,
+          text,
+        }),
+      );
+    }
+  }, []);
+
+  // Keyboard & Window Blur Listeners
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+      }
+      keysRef.current.add(e.code);
+
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (phaseRef.current === 'playing') setPhase('paused');
+        else if (phaseRef.current === 'paused') setPhase('playing');
+        return;
+      }
+
+      if (phaseRef.current !== 'playing' || e.repeat) return;
+
+      if (e.code === 'KeyE' || e.code === 'Space') dispatchAction('interact');
+      else if (e.code === 'KeyF') dispatchAction('skill');
+      else if (e.code === 'KeyR') dispatchAction('secondary');
+      else if (e.code === 'KeyQ') dispatchAction('stare');
+      else if (e.code === 'KeyJ' || e.code === 'Enter') dispatchAction('attack');
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.code);
+    };
+
+    const onBlur = () => {
+      keysRef.current.clear();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [dispatchAction]);
+
+  // Main Canvas Resize, Simulation Loop & Headless Safeguards
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    const isHeadless = Boolean(
+      navigator.webdriver || /HeadlessChrome/i.test(navigator.userAgent),
+    );
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+
+    const handleResize = () => {
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      const dpr = isHeadless ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(viewW * dpr));
+      canvas.height = Math.max(1, Math.floor(viewH * dpr));
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+
+    let rafId = 0;
+    let timerId = 0;
+    let lastTime = performance.now();
+    let lastHudSig = '';
+    let lastHudSync = 0;
+    let lastNetSync = 0;
+    let lastNetInputSync = 0;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const curPhase = phaseRef.current;
+      const sim = worldRef.current;
+
+      if (curPhase === 'paused' || curPhase === 'gameover') {
+        // Freeze frame pacing cleanly when covered by modal
+        timerId = window.setTimeout(() => {
+          rafId = requestAnimationFrame(tick);
+        }, 120);
+        return;
+      }
+
+      if (sim) {
+        if (curPhase === 'playing') {
+          const keys = keysRef.current;
+          let mx = 0;
+          let my = 0;
+          if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+          if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+          if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
+          if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
+
+          sim.setSlotInput(sim.localSlot, { moveX: mx, moveY: my });
+
+          if (!sim.isAuthoritativeHost && wsRef.current?.readyState === WebSocket.OPEN && now - lastNetInputSync > 45) {
+            lastNetInputSync = now;
+            wsRef.current.send(
+              JSON.stringify({
+                type: 'player:input',
+                playerSlot: sim.localSlot,
+                input: { moveX: mx, moveY: my },
+              }),
+            );
+          }
+
+          sim.step(dt, viewW, viewH);
+
+          // Host syncs snapshot to guests
+          if (sim.isAuthoritativeHost && onlineRoomRef.current && wsRef.current?.readyState === WebSocket.OPEN && now - lastNetSync > 55) {
+            lastNetSync = now;
+            wsRef.current.send(
+              JSON.stringify({
+                type: 'world:snapshot',
+                snapshot: sim.exportNetSnapshot(),
+              }),
+            );
+          }
+
+          // Throttled HUD snapshot update
+          if (now - lastHudSync > 95) {
+            lastHudSync = now;
+            const snap = sim.getHudSnapshot();
+            const sig = computeHudSignature(snap);
+            if (sig !== lastHudSig) {
+              lastHudSig = sig;
+              setHud(snap);
+            }
+          }
+
+          if (sim.finished && sim.result) {
+            setResult(sim.result);
+            setPhase('gameover');
+          }
+        } else if (curPhase === 'title') {
+          sim.step(dt, viewW, viewH);
+        }
+
+        renderIdvWorld(ctx, sim, viewW, viewH, now);
+      }
+
+      if (isHeadless) {
+        const delay = curPhase === 'title' ? 90 : 48;
+        timerId = window.setTimeout(() => {
+          rafId = requestAnimationFrame(tick);
+        }, delay);
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    const next = !muted;
+    setMuted(next);
+    idvAudio.setMuted(next);
+  }, [muted]);
+
+  const handleToggleBgm = useCallback(() => {
+    const next = !bgmEnabled;
+    setBgmEnabled(next);
+    idvAudio.setBgmEnabled(next);
+  }, [bgmEnabled]);
+
+  const handleCanvasPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      idvAudio.unlock();
+      if (phase !== 'playing') return;
+      if (e.button === 0) {
+        const sim = worldRef.current;
+        const local = sim?.getLocalActor();
+        if (local?.role === 'hunter') {
+          dispatchAction('attack');
+        }
+      }
+    },
+    [dispatchAction, phase],
+  );
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-[#1F1510]">
-      {/* Isolated 2D Canvas Viewport */}
-      <div className="absolute inset-0 w-full h-full">
-        <canvas
-          ref={canvasRef}
-          data-testid="cafe-canvas"
-          onClick={handleCanvasClick}
-          className="block w-full h-full cursor-pointer"
-        />
-      </div>
+    <main className="relative w-screen h-screen overflow-hidden bg-[#0b0b12] select-none">
+      <canvas
+        ref={canvasRef}
+        onPointerDown={handleCanvasPointerDown}
+        className="block w-full h-full cursor-crosshair"
+      />
 
-      {/* Title Screen */}
       {phase === 'title' && (
         <TitleScreen
-          shopName={shopNameInput}
-          onChangeShopName={handleShopNameChange}
-          playerCount={playerCount}
-          onChangePlayerCount={(cnt) => {
-            setPlayerCount(cnt);
-            if (simRef.current) {
-              buildSimulation(persistent, cnt);
-            }
-          }}
-          playMode={playMode}
-          onChangePlayMode={setPlayMode}
-          savedDay={persistent.day}
-          savedMoney={persistent.money}
-          onStartGame={handleStartFromTitle}
-          onResetSave={handleResetSave}
+          mode={mode}
+          onChangeMode={handleModeChange}
+          playFormat={playFormat}
+          onChangePlayFormat={setPlayFormat}
+          role={role}
+          onChangeRole={handleRoleChange}
+          characterId={characterId}
+          onChangeCharacter={handleCharacterChange}
+          talentId={talentId}
+          onChangeTalent={setTalentId}
+          playerName={playerName}
+          onChangePlayerName={setPlayerName}
+          muted={muted}
+          onToggleMute={handleToggleMute}
           onlineRoom={onlineRoom}
-          onlineError={onlineError}
-          myClientId={myClientId}
-          joinCodeInput={joinCodeInput}
-          onJoinCodeInput={setJoinCodeInput}
-          playerNameInput={playerNameInput}
-          onPlayerNameInput={setPlayerNameInput}
-          onCreateOnlineRoom={handleCreateOnlineRoom}
-          onJoinOnlineRoom={handleJoinOnlineRoom}
-          onStartOnlineRoom={handleStartOnlineRoom}
-          onLeaveOnlineRoom={handleLeaveOnlineRoom}
+          localClientId={localClientIdRef.current}
+          joinCode={joinCode}
+          onChangeJoinCode={setJoinCode}
+          lobbyError={lobbyError}
+          onCreateRoom={handleCreateRoom}
+          onJoinRoom={handleJoinRoom}
+          onStartMatch={handleStartMatch}
         />
       )}
 
-      {/* Active Playing HUD */}
-      {phase === 'playing' && (
-        <GameHud
-          shopName={persistent.shopName}
+      {(phase === 'playing' || phase === 'paused') && hud && (
+        <MatchHud
           hud={hud}
-          upgrades={persistent.upgrades}
           muted={muted}
           bgmEnabled={bgmEnabled}
-          onOpenPhone={() => setPhoneOpen(true)}
-          onToggleMute={() => {
-            const next = !muted;
-            setMuted(next);
-            soundFx.setMuted(next);
-            if (!next && bgmEnabled) {
-              soundFx.unlock();
-              soundFx.startBgm();
-            }
-          }}
-          onToggleBgm={() => {
-            const next = !bgmEnabled;
-            setBgmEnabled(next);
-            soundFx.setBgmEnabled(next);
-            if (next && !muted) {
-              soundFx.unlock();
-              soundFx.startBgm();
-            }
-          }}
-          onPause={() => setPhase('paused')}
-          onSendEmote={handleSendEmote}
+          onToggleMute={handleToggleMute}
+          onToggleBgm={handleToggleBgm}
+          onTogglePause={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
+          onTriggerAction={dispatchAction}
+          onSendQuickChat={handleSendQuickChat}
         />
       )}
 
-      {/* Pause Modal */}
       {phase === 'paused' && (
-        <div
-          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/60"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Tạm dừng trò chơi"
-        >
-          <div className="w-full max-w-[380px] bg-[#FBF6EE] text-[#2D1E17] border-2 border-[#8B5A2B] rounded-2xl p-6 shadow-2xl space-y-4 text-center">
-            <h2
-              className="text-2xl font-bold"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              Tạm Nghỉ Pha Cà Phê
-            </h2>
-            <p className="text-sm text-[#6D4C3D]">
-              {persistent.shopName} · Ngày {hud.day} · {hud.servedCount}/{hud.totalCustomers} thượng đế
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#07070d]/82 p-4">
+          <div className="w-full max-w-sm bg-[#141322] border border-amber-600/45 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+            <h2 className="font-display text-2xl font-bold text-amber-300">Tạm Dừng Trận Đấu</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              WASD di chuyển · [E/Space] Đẩy Pallet / Nhảy Cửa Sổ · [F] Kỹ năng · [Q] Nhìn Mặt / [R] Bướm · [Click] Chém
             </p>
-            <div className="space-y-2 pt-2">
+            <div className="flex flex-col gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setPhase('playing')}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm transition-colors"
+                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm cursor-pointer"
               >
-                Tiếp Tục Phục Vụ
+                Tiếp Tục Chơi
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setPhase('playing');
-                  setPhoneOpen(true);
+                  idvAudio.stopChaseEngine();
+                  initAmbientTitleWorld();
+                  setPhase('title');
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-sm transition-colors"
+                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm cursor-pointer"
               >
-                Mở Điện Thoại Nhập Hàng
-              </button>
-              <button
-                type="button"
-                onClick={() => setPhase('title')}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#EFE3D0] hover:bg-[#E2D4C0] text-[#3B2316] font-bold text-sm transition-colors"
-              >
-                Về Màn Hình Chính
+                Thoát Về Sảnh Trang Viên
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* End-of-Day Menu Summary & Upgrade Shop */}
-      {(phase === 'day_summary' || phase === 'gameover') && daySummary && (
-        <DaySummaryShopModal
-          isGameOver={phase === 'gameover'}
-          summary={daySummary}
-          persistent={persistent}
-          onBuyDecoration={handleBuyDecoration}
-          onBuyUpgrade={handleBuyUpgrade}
-          onOpenPhone={() => setPhoneOpen(true)}
-          onNextDay={handleNextDay}
-          onRetryDay={handleRetryDay}
+      {phase === 'gameover' && result && (
+        <MatchResultModal
+          result={result}
+          localRole={hud?.localRole ?? role}
+          onPlayAgain={handleStartMatch}
+          onReturnTitle={() => {
+            idvAudio.stopChaseEngine();
+            initAmbientTitleWorld();
+            setPhase('title');
+          }}
         />
       )}
-
-      {/* Interactive Smartphone Supply & Recipe Modal */}
-      <SmartphoneModal
-        isOpen={phoneOpen}
-        onClose={() => setPhoneOpen(false)}
-        money={persistent.money}
-        day={persistent.day}
-        stock={persistent.stock}
-        upgrades={persistent.upgrades}
-        flashSaleId={flashSaleId}
-        onOrderIngredient={handleOrderIngredient}
-      />
     </main>
   );
 }
