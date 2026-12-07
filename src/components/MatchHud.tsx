@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Eye,
+  Gamepad2,
   Hand,
   Heart,
   MessageSquare,
   Music,
   Pause,
   ShieldAlert,
+  Smartphone,
   Sparkles,
   Swords,
   Volume2,
@@ -19,6 +21,9 @@ interface MatchHudProps {
   hud: HudSnapshot;
   muted: boolean;
   bgmEnabled: boolean;
+  isRotatedPortrait: boolean;
+  landscapeMode: boolean;
+  onToggleLandscape: () => void;
   onToggleMute: () => void;
   onToggleBgm: () => void;
   onTogglePause: () => void;
@@ -38,6 +43,9 @@ export const MatchHud: React.FC<MatchHudProps> = ({
   hud,
   muted,
   bgmEnabled,
+  isRotatedPortrait,
+  landscapeMode,
+  onToggleLandscape,
   onToggleMute,
   onToggleBgm,
   onTogglePause,
@@ -51,7 +59,8 @@ export const MatchHud: React.FC<MatchHudProps> = ({
     return (
       'ontouchstart' in window ||
       navigator.maxTouchPoints > 0 ||
-      window.innerWidth <= 1024
+      window.innerWidth <= 1024 ||
+      window.innerHeight <= 600
     );
   });
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
@@ -60,7 +69,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
 
   useEffect(() => {
     const onResize = () => {
-      if (window.innerWidth <= 1024 || navigator.maxTouchPoints > 0) {
+      if (window.innerWidth <= 1024 || window.innerHeight <= 600 || navigator.maxTouchPoints > 0) {
         setShowTouchPad(true);
       }
     };
@@ -79,10 +88,14 @@ export const MatchHud: React.FC<MatchHudProps> = ({
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const maxRadius = rect.width * 0.42;
+    const maxRadius = Math.min(34, rect.width * 0.36);
 
-    const dx = clientX - cx;
-    const dy = clientY - cy;
+    const screenDx = clientX - cx;
+    const screenDy = clientY - cy;
+    // Transform screen delta into rotated 90deg-CW local game coordinates if portrait mobile is rotated
+    const dx = isRotatedPortrait ? screenDy : screenDx;
+    const dy = isRotatedPortrait ? -screenDx : screenDy;
+
     const dist = Math.hypot(dx, dy);
     const clampedDist = Math.min(maxRadius, dist);
     const angle = Math.atan2(dy, dx);
@@ -91,7 +104,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
     const ky = dist > 2 ? Math.sin(angle) * clampedDist : 0;
     setKnobOffset({ x: kx, y: ky });
 
-    if (dist < 6) {
+    if (dist < 4) {
       onJoystickMove(0, 0);
     } else {
       const norm = Math.min(1, dist / maxRadius);
@@ -112,7 +125,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
   const profile = CHARACTER_PROFILES[hud.localCharacter];
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none p-2.5 sm:p-4 flex flex-col justify-between touch-none select-none">
+    <div className="absolute inset-0 z-10 pointer-events-none p-2 sm:p-3.5 flex flex-col justify-between touch-none select-none">
       {/* TOP ROW: Perimeter Left & Perimeter Right */}
       <div className="flex items-start justify-between gap-2 sm:gap-4">
         {/* Top-Left Objective & HP Cluster */}
@@ -176,11 +189,11 @@ export const MatchHud: React.FC<MatchHudProps> = ({
             ))}
           </div>
 
-          {/* Geisha 2.0s Hit Recovery / Stun Indicator */}
+          {/* Hunter 2.0s Hit Recovery / Stun Indicator */}
           {(hud.hunterRecoveryTimer > 0 || hud.hunterStunTimer > 0) && (
             <div className="mt-1.5 pt-1.5 border-t border-slate-800 flex items-center justify-between text-[10px] sm:text-[11px] font-bold tabular-nums">
               <span className={hud.hunterStunTimer > 0 ? 'text-amber-300' : 'text-rose-300'}>
-                {hud.hunterStunTimer > 0 ? 'Geisha Choáng' : 'Hồi Đòn'}
+                {hud.hunterStunTimer > 0 ? 'Thợ Săn Choáng' : 'Hồi Đòn'}
               </span>
               <span className="font-mono text-slate-100">
                 {(hud.hunterStunTimer > 0 ? hud.hunterStunTimer : hud.hunterRecoveryTimer).toFixed(1)}s
@@ -206,7 +219,23 @@ export const MatchHud: React.FC<MatchHudProps> = ({
 
         {/* Top-Right Compact Controls (Minimap sits directly underneath this toolbar) */}
         <div className="pointer-events-auto flex flex-col items-end gap-2">
-          <div className="flex items-center gap-1 sm:gap-2 bg-[#0d0d16]/88 border border-slate-700/70 rounded-xl p-1 sm:p-1.5 shadow-xl">
+          <div className="flex items-center gap-1 sm:gap-1.5 bg-[#0d0d16]/88 border border-slate-700/70 rounded-xl p-1 sm:p-1.5 shadow-xl">
+            <button
+              type="button"
+              onClick={() => setShowTouchPad((v) => !v)}
+              title="Bật/Tắt Cần Điều Khiển"
+              className="p-1.5 sm:p-2 rounded-lg hover:bg-slate-800 text-slate-200 cursor-pointer"
+            >
+              <Gamepad2 className={`w-4 h-4 ${showTouchPad ? 'text-amber-300' : 'text-slate-500'}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleLandscape}
+              title="Xoay Màn Hình Ngang/Dọc"
+              className="p-1.5 sm:p-2 rounded-lg hover:bg-slate-800 text-slate-200 cursor-pointer"
+            >
+              <Smartphone className={`w-4 h-4 rotate-90 ${landscapeMode ? 'text-amber-300' : 'text-slate-500'}`} />
+            </button>
             <button
               type="button"
               onClick={onToggleMute}
@@ -350,10 +379,19 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   e.stopPropagation();
                   onTriggerAction('secondary');
                 }}
-                className="px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl bg-[#151221]/92 border border-rose-500/60 hover:border-rose-400 text-rose-100 flex flex-col items-center min-w-[64px] sm:min-w-[78px] cursor-pointer touch-none"
+                disabled={hud.localSecondaryCooldown > 0}
+                className="px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl bg-[#151221]/92 border border-rose-500/60 hover:border-rose-400 disabled:opacity-50 text-rose-100 flex flex-col items-center min-w-[68px] sm:min-w-[84px] cursor-pointer touch-none"
               >
                 <Sparkles className="w-4 h-4 text-rose-300" />
-                <span className="text-[10px] sm:text-[11px] font-bold mt-1">[R] Bướm</span>
+                <span className="text-[10px] sm:text-[11px] font-bold mt-1 tabular-nums whitespace-nowrap">
+                  {hud.localSecondaryCooldown > 0
+                    ? `${hud.localSecondaryCooldown.toFixed(1)}s`
+                    : hud.hunterCharacter === 'ripper'
+                      ? '[R] Sương Mù'
+                      : hud.hunterCharacter === 'wu_chang'
+                        ? '[R] Chuông'
+                        : '[R] Bướm'}
+                </span>
               </button>
               <button
                 type="button"
@@ -362,13 +400,17 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   onTriggerAction('skill');
                 }}
                 disabled={hud.localSkillCooldown > 0}
-                className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#1a1122]/92 border border-amber-500/70 disabled:opacity-50 text-amber-100 flex flex-col items-center min-w-[72px] sm:min-w-[92px] cursor-pointer touch-none"
+                className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#1a1122]/92 border border-amber-500/70 disabled:opacity-50 text-amber-100 flex flex-col items-center min-w-[76px] sm:min-w-[96px] cursor-pointer touch-none"
               >
                 <ShieldAlert className="w-4 h-4 text-amber-400" />
-                <span className="text-[10px] sm:text-[11px] font-bold mt-1 tabular-nums">
+                <span className="text-[10px] sm:text-[11px] font-bold mt-1 tabular-nums whitespace-nowrap">
                   {hud.localSkillCooldown > 0
                     ? `${hud.localSkillCooldown.toFixed(1)}s`
-                    : '[F] Sát Na'}
+                    : hud.hunterCharacter === 'ripper'
+                      ? '[F] Sương Đao'
+                      : hud.hunterCharacter === 'wu_chang'
+                        ? `[F] ${hud.wuChangForm === 'white' ? 'Đổi Hắc' : 'Đổi Bạch'}`
+                        : '[F] Sát Na'}
                 </span>
               </button>
               <button
@@ -398,7 +440,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 }`}
               >
                 <Eye className="w-4 h-4 text-amber-300" />
-                <span className="text-[10px] sm:text-[11px] font-bold mt-1">[Q] Nhìn Mặt</span>
+                <span className="text-[10px] sm:text-[11px] font-bold mt-1 whitespace-nowrap">[Q] Nhìn Mặt</span>
               </button>
               <button
                 type="button"
@@ -407,25 +449,35 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   onTriggerAction('skill');
                 }}
                 disabled={hud.localSkillCharges === 0 && !hud.localPerfumeActive}
-                className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#181228]/92 border border-purple-400/70 disabled:opacity-45 text-purple-100 flex flex-col items-center min-w-[82px] sm:min-w-[112px] cursor-pointer touch-none"
+                className={`px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl border disabled:opacity-45 flex flex-col items-center min-w-[84px] sm:min-w-[116px] cursor-pointer touch-none ${
+                  hud.localOwlActive
+                    ? 'bg-sky-900/90 border-sky-300 text-sky-100'
+                    : 'bg-[#181228]/92 border-purple-400/70 text-purple-100'
+                }`}
               >
                 <Sparkles className="w-4 h-4 text-purple-300" />
-                <span className="text-[10px] sm:text-[11px] font-bold mt-1 tabular-nums">
+                <span className="text-[10px] sm:text-[11px] font-bold mt-1 tabular-nums whitespace-nowrap">
                   {hud.localPerfumeActive
                     ? '[F] Quay Lại!'
-                    : (() => {
-                        const shortSkill =
-                          hud.localCharacter === 'perfumer'
-                            ? 'Nước Hoa'
-                            : hud.localCharacter === 'doctor'
-                              ? 'Ống Tiêm'
-                              : hud.localCharacter === 'mercenary'
-                                ? 'Lướt Đệm'
-                                : profile.skillName;
-                        return hud.localSkillCharges > 0
-                          ? `[F] ${shortSkill} (${hud.localSkillCharges})`
-                          : `[F] ${shortSkill}`;
-                      })()}
+                    : hud.localOwlActive
+                      ? 'Cú Đang Bảo Vệ!'
+                      : (() => {
+                          const shortSkill =
+                            hud.localCharacter === 'perfumer'
+                              ? 'Nước Hoa'
+                              : hud.localCharacter === 'doctor'
+                                ? 'Ống Tiêm'
+                                : hud.localCharacter === 'mercenary'
+                                  ? 'Lướt Đệm'
+                                  : hud.localCharacter === 'seer'
+                                    ? 'Cú Khiên'
+                                    : hud.localCharacter === 'prospector'
+                                      ? 'Nam Châm'
+                                      : profile.skillName;
+                          return hud.localSkillCharges > 0
+                            ? `[F] ${shortSkill} (${hud.localSkillCharges})`
+                            : `[F] ${shortSkill}`;
+                        })()}
                 </span>
               </button>
             </>

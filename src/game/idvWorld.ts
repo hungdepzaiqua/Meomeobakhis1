@@ -4,6 +4,7 @@ import {
   HUNTER_ATTACK_ACTIVE_SEC,
   HUNTER_ATTACK_WINDUP_SEC,
   HUNTER_BASE_SPEED,
+  HUNTER_LIST,
   HUNTER_MISS_RECOVERY_SEC,
   KITE_WIN_SECONDS_1V1,
   MAP_HEIGHT,
@@ -30,14 +31,20 @@ import type {
   DungeonHatch,
   ExitGate,
   FloatingNotice,
+  FogBladeProjectile,
+  HunterId,
   LanternLight,
+  MapId,
   MatchMode,
   MatchResultSummary,
   ObstacleRect,
   PalletObject,
   Particle,
+  PulseEffect,
   RocketChair,
   RoleType,
+  ScratchMark,
+  SupplyChest,
   TalentId,
   WindowVault,
 } from './idvTypes';
@@ -59,6 +66,7 @@ export interface OnlineSlotConfig {
 
 export interface MatchStartConfig {
   mode: MatchMode;
+  mapId?: MapId;
   localSlot: number;
   localRole: RoleType;
   localCharacter: CharacterId;
@@ -69,6 +77,7 @@ export interface MatchStartConfig {
 
 export interface HudSnapshot {
   mode: MatchMode;
+  mapId: MapId;
   elapsedSec: number;
   kiteTargetSec: number;
   ciphersDone: number;
@@ -82,13 +91,18 @@ export interface HudSnapshot {
   localState: ActorEntity['state'];
   localSkillCharges: number;
   localSkillCooldown: number;
+  localSecondaryCooldown: number;
   localPerfumeActive: boolean;
+  localOwlActive: boolean;
   localHealingSelf: boolean;
   localSelfHealProgress: number;
   localStareActive: boolean;
+  hunterCharacter: CharacterId;
   hunterRecoveryTimer: number;
   hunterStunTimer: number;
   hunterForm: 'beauty' | 'prajna';
+  hunterStealthActive: boolean;
+  wuChangForm: 'white' | 'black';
   beingStaredAt: boolean;
   terrorLevel: number;
   promptText: string | null;
@@ -109,16 +123,20 @@ export interface NetWorldSnapshot {
   actors: ActorEntity[];
   pallets: Array<Pick<PalletObject, 'id' | 'state' | 'animTimer' | 'droppedByActorId'>>;
   ciphers: Array<Pick<CipherMachine, 'id' | 'progress' | 'decoded'>>;
+  chests: Array<Pick<SupplyChest, 'id' | 'opened'>>;
   exitGates: Array<Pick<ExitGate, 'id' | 'powered' | 'progress' | 'open'>>;
   chairs: Array<Pick<RocketChair, 'id' | 'occupiedBy' | 'countdown'>>;
   hatchOpen: boolean;
   butterflies: ButterflyMark[];
+  fogBlades?: FogBladeProjectile[];
+  pulseEffects?: PulseEffect[];
 }
 
 const MAX_PARTICLES = 180;
 
 export class IdvWorldSimulation {
   public mode: MatchMode;
+  public mapId: MapId;
   public elapsedSec = 0;
   public finished = false;
   public result: MatchResultSummary | null = null;
@@ -128,11 +146,15 @@ export class IdvWorldSimulation {
   public windows: WindowVault[] = [];
   public pallets: PalletObject[] = [];
   public ciphers: CipherMachine[] = [];
+  public chests: SupplyChest[] = [];
+  public scratchMarks: ScratchMark[] = [];
   public exitGates: ExitGate[] = [];
   public chairs: RocketChair[] = [];
   public hatch!: DungeonHatch;
   public lanterns: LanternLight[] = [];
   public butterflies: ButterflyMark[] = [];
+  public fogBlades: FogBladeProjectile[] = [];
+  public pulseEffects: PulseEffect[] = [];
 
   public actors: ActorEntity[] = [];
   public localSlot: number;
@@ -147,19 +169,22 @@ export class IdvWorldSimulation {
 
   private slotInputs = new Map<number, PlayerMoveInput>();
   private cipherBeepAccum = 0;
+  private scratchAccum = 0;
   private localPrompt: string | null = null;
   private localSecondaryPrompt: string | null = null;
 
   constructor(config: MatchStartConfig, isAuthoritativeHost = true) {
     this.mode = config.mode;
+    this.mapId = config.mapId ?? 'red_church';
     this.localSlot = config.localSlot;
     this.isAuthoritativeHost = isAuthoritativeHost;
 
-    const layout = createManorMapLayout();
+    const layout = createManorMapLayout(this.mapId);
     this.obstacles = layout.obstacles;
     this.windows = layout.windows;
     this.pallets = layout.pallets;
     this.ciphers = layout.ciphers;
+    this.chests = layout.chests;
     this.exitGates = layout.exitGates;
     this.chairs = layout.chairs;
     this.hatch = layout.hatch;
@@ -243,17 +268,24 @@ export class IdvWorldSimulation {
       attackHitIds: [],
       skillCharges: profile.charges,
       skillCooldown: 0,
+      secondaryCooldown: 0,
       perfumeSnapshot: null,
       elbowDashTimer: 0,
       elbowDashVx: 0,
       elbowDashVy: 0,
+      owlShieldTimer: 0,
+      magnetSlowTimer: 0,
       geishaForm: 'beauty',
       geishaDashTimer: 0,
       geishaDashTargetX: params.x,
       geishaDashTargetY: params.y,
+      geishaDashTargetActorId: null,
+      butterflyAttachedTimer: 0,
       beingStaredAt: false,
       stareActive: false,
       presence: 0,
+      stealthTimer: 0,
+      wuChangForm: 'white',
       talent: params.talent,
       brokenWindowsCooldown: 0,
       kiteSeconds: 0,
@@ -279,20 +311,30 @@ export class IdvWorldSimulation {
       }
     }
 
-    // Slot 0 = Hunter Geisha
+    // Slot 0 = Hunter (Geisha / Ripper / Wu Chang)
     const hunterOnline = onlineMap.get(0);
     const isLocalHunter = config.localSlot === 0;
+    const rawHunterChar = isLocalHunter
+      ? config.localCharacter
+      : hunterOnline
+        ? hunterOnline.characterId
+        : 'geisha';
+    const hunterChar: HunterId = HUNTER_LIST.includes(rawHunterChar as HunterId)
+      ? (rawHunterChar as HunterId)
+      : 'geisha';
+    const hunterProfile = CHARACTER_PROFILES[hunterChar];
+
     this.actors.push(
       this.createActor({
         id: 'hunter_0',
         slotIndex: 0,
         name: isLocalHunter
-          ? config.localName || 'Geisha'
+          ? config.localName || hunterProfile.name
           : hunterOnline
             ? hunterOnline.name
-            : 'Michiko (Bot)',
+            : `${hunterProfile.name} (Bot)`,
         role: 'hunter',
-        characterId: 'geisha',
+        characterId: hunterChar,
         isBot: !isLocalHunter && !hunterOnline,
         x: hunterSpawn.x,
         y: hunterSpawn.y,
@@ -307,10 +349,10 @@ export class IdvWorldSimulation {
       const isLocal = config.localSlot === i;
       const defaultChar = SURVIVOR_LIST[(i - 1) % SURVIVOR_LIST.length];
       const charId: CharacterId = isLocal
-        ? config.localCharacter === 'geisha'
+        ? HUNTER_LIST.includes(config.localCharacter as HunterId)
           ? 'perfumer'
           : config.localCharacter
-        : online && online.characterId !== 'geisha'
+        : online && !HUNTER_LIST.includes(online.characterId as HunterId)
           ? online.characterId
           : defaultChar;
 
@@ -580,7 +622,33 @@ export class IdvWorldSimulation {
         return;
       }
 
-      // 5. Escape through Dungeon Hatch (1v4 when open)
+      // 5. Open Supply Chest for bonus charge / adrenaline boost!
+      const chest = this.chests.find((c) => !c.opened && Math.hypot(c.x - sur.x, c.y - sur.y) < 66);
+      if (chest) {
+        chest.opened = true;
+        if (
+          sur.characterId === 'perfumer' ||
+          sur.characterId === 'mercenary' ||
+          sur.characterId === 'seer' ||
+          sur.characterId === 'prospector'
+        ) {
+          sur.skillCharges += 1;
+          this.addNotice(chest.x, chest.y, 'Rương Tiếp Tế: +1 Kỹ Năng!', '#fde047');
+        } else {
+          sur.hitSpeedBoostTimer = Math.max(sur.hitSpeedBoostTimer, 2.8);
+          if (sur.health === 1) {
+            sur.selfHealProgress = Math.min(0.95, sur.selfHealProgress + 0.5);
+          }
+          this.addNotice(chest.x, chest.y, 'Rương Tiếp Tế: +Tốc Độ 2.8s!', '#fde047');
+        }
+        for (let i = 0; i < 10; i++) {
+          this.spawnParticle(chest.x, chest.y, (Math.random() - 0.5) * 70, (Math.random() - 0.5) * 70, 0.6, 4, '#fde047', 'spark');
+        }
+        if (this.isLocalSoundNear(chest.x, chest.y)) idvAudio.doctorHeal();
+        return;
+      }
+
+      // 6. Escape through Dungeon Hatch (1v4 when open)
       if (this.mode === '1v4' && this.hatch.open && Math.hypot(sur.x - this.hatch.x, sur.y - this.hatch.y) < 62) {
         sur.state = 'escaped';
         this.addNotice(sur.x, sur.y, `${sur.name} Thoát Qua Hầm!`, '#fde047');
@@ -652,6 +720,68 @@ export class IdvWorldSimulation {
         }
         if (this.isLocalSoundNear(sur.x, sur.y)) idvAudio.elbowDash();
       }
+    } else if (sur.characterId === 'seer') {
+      if (sur.skillCharges > 0 && sur.skillCooldown <= 0) {
+        sur.skillCharges -= 1;
+        sur.skillCooldown = 1.5;
+        sur.owlShieldTimer = 4.0;
+        this.addNotice(sur.x, sur.y, 'Cú Bảo Vệ (4.0s)!', '#93c5fd');
+        for (let i = 0; i < 14; i++) {
+          const ang = (i / 14) * Math.PI * 2;
+          this.spawnParticle(sur.x, sur.y, Math.cos(ang) * 75, Math.sin(ang) * 75, 0.7, 4.5, '#dbeafe', 'spark');
+        }
+        if (this.isLocalSoundNear(sur.x, sur.y)) idvAudio.perfumeSpray();
+      }
+    } else if (sur.characterId === 'prospector') {
+      if (sur.skillCharges > 0 && sur.skillCooldown <= 0 && sur.vaultTimer <= 0) {
+        sur.skillCharges -= 1;
+        sur.skillCooldown = 4.0;
+        sur.hitSpeedBoostTimer = Math.max(sur.hitSpeedBoostTimer, 1.8);
+        this.pulseEffects.push({
+          id: `pulse_${Date.now()}_${Math.random()}`,
+          x: sur.x,
+          y: sur.y,
+          maxRadius: 195,
+          life: 0.45,
+          maxLife: 0.45,
+          color: '#38bdf8',
+        });
+
+        const hunter = this.getHunter();
+        const dx = hunter.x - sur.x;
+        const dy = hunter.y - sur.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 195) {
+          const nx = dx / (dist || 1);
+          const ny = dy / (dist || 1);
+          const pushed = resolveCircleMovement(
+            hunter.x,
+            hunter.y,
+            nx * 135,
+            ny * 135,
+            hunter.radius,
+            this.getSolidRectsForActor(hunter),
+          );
+          hunter.x = pushed.x;
+          hunter.y = pushed.y;
+          hunter.geishaDashTimer = 0;
+          if (pushed.collided || dist < 125) {
+            hunter.stunTimer = 1.8;
+            hunter.attackPhase = 'idle';
+            hunter.attackTimer = 0;
+            sur.palletStuns += 1;
+            this.screenShake = 9;
+            this.addNotice(hunter.x, hunter.y, 'NAM CHÂM ĐẨY CHOÁNG! +1.8s', '#38bdf8');
+            if (this.isLocalSoundNear(hunter.x, hunter.y)) idvAudio.palletStun();
+          } else {
+            this.addNotice(hunter.x, hunter.y, 'Nam Châm Đẩy Lùi!', '#7dd3fc');
+            if (this.isLocalSoundNear(sur.x, sur.y)) idvAudio.elbowDash();
+          }
+        } else {
+          this.addNotice(sur.x, sur.y, 'Xung Từ Trường (+Tốc)', '#fde68a');
+          if (this.isLocalSoundNear(sur.x, sur.y)) idvAudio.elbowDash();
+        }
+      }
     }
   }
 
@@ -660,6 +790,7 @@ export class IdvWorldSimulation {
 
     if (action === 'attack') {
       if (hunter.attackPhase !== 'idle' || hunter.geishaDashTimer > 0) return;
+      hunter.stealthTimer = 0;
       hunter.attackPhase = 'windup';
       hunter.attackTimer = HUNTER_ATTACK_WINDUP_SEC;
       hunter.attackDidHit = false;
@@ -669,51 +800,237 @@ export class IdvWorldSimulation {
     }
 
     if (action === 'skill') {
-      // Geisha Swallowtail Dash!
       if (hunter.skillCooldown > 0 || hunter.attackPhase === 'recovery') return;
-      const target = this.findGeishaDashTarget(hunter);
-      if (!target) {
-        this.addNotice(hunter.x, hunter.y, 'Không Có Mục Tiêu / Đang Bị Nhìn Mặt!', '#fca5a5');
-        if (hunter.beingStaredAt && this.isLocalSoundNear(hunter.x, hunter.y)) {
-          idvAudio.stareBack();
+
+      // === THE RIPPER (JACK): [F] Foggy Blade ===
+      if (hunter.characterId === 'ripper') {
+        const activeSurvivors = this.getSurvivors().filter(
+          (s) => s.state === 'healthy' || s.state === 'injured',
+        );
+        const nearest = activeSurvivors
+          .sort((a, b) => Math.hypot(a.x - hunter.x, a.y - hunter.y) - Math.hypot(b.x - hunter.x, b.y - hunter.y))[0];
+        let fx = hunter.facingX;
+        let fy = hunter.facingY;
+        if (nearest && Math.hypot(nearest.x - hunter.x, nearest.y - hunter.y) < 520) {
+          const d = Math.hypot(nearest.x - hunter.x, nearest.y - hunter.y) || 1;
+          fx = (nearest.x - hunter.x) / d;
+          fy = (nearest.y - hunter.y) / d;
+          hunter.facingX = fx;
+          hunter.facingY = fy;
         }
+        const bladeSpeed = 650;
+        this.fogBlades.push({
+          id: `fb_${Date.now()}_${Math.random()}`,
+          x: hunter.x + fx * 26,
+          y: hunter.y + fy * 26,
+          vx: fx * bladeSpeed,
+          vy: fy * bladeSpeed,
+          life: 1.25,
+          hitIds: [],
+        });
+        hunter.stealthTimer = 0;
+        hunter.skillCooldown = hunter.talent === 'detention' ? 6.8 : 8.0;
+        hunter.actionAnimTimer = 0.22;
+        this.addNotice(hunter.x, hunter.y, 'Phóng Sương Đao!', '#fb7185');
+        if (this.isLocalSoundNear(hunter.x, hunter.y)) idvAudio.geishaSwing();
         return;
       }
+
+      // === WU CHANG: [F] Umbrella Teleport & Form Swap ===
+      if (hunter.characterId === 'wu_chang') {
+        const activeSurvivors = this.getSurvivors().filter(
+          (s) => s.state === 'healthy' || s.state === 'injured',
+        );
+        const nearest = activeSurvivors
+          .sort((a, b) => Math.hypot(a.x - hunter.x, a.y - hunter.y) - Math.hypot(b.x - hunter.x, b.y - hunter.y))[0];
+
+        let tx = hunter.x + hunter.facingX * 360;
+        let ty = hunter.y + hunter.facingY * 360;
+        if (nearest) {
+          const d = Math.hypot(nearest.x - hunter.x, nearest.y - hunter.y);
+          if (d > 65 && d < 540) {
+            const nx = (nearest.x - hunter.x) / d;
+            const ny = (nearest.y - hunter.y) / d;
+            const jump = Math.min(390, Math.max(120, d - 36));
+            tx = hunter.x + nx * jump;
+            ty = hunter.y + ny * jump;
+            hunter.facingX = nx;
+            hunter.facingY = ny;
+          }
+        }
+        tx = Math.max(70, Math.min(MAP_WIDTH - 70, tx));
+        ty = Math.max(70, Math.min(MAP_HEIGHT - 70, ty));
+        const safe = resolveCircleMovement(tx, ty, 0, 0, hunter.radius, this.getSolidRectsForActor(hunter));
+
+        this.pulseEffects.push({
+          id: `pulse_out_${Date.now()}`,
+          x: hunter.x,
+          y: hunter.y,
+          maxRadius: 95,
+          life: 0.35,
+          maxLife: 0.35,
+          color: hunter.wuChangForm === 'white' ? '#e2e8f0' : '#f43f5e',
+        });
+
+        hunter.x = safe.x;
+        hunter.y = safe.y;
+        hunter.wuChangForm = hunter.wuChangForm === 'white' ? 'black' : 'white';
+        hunter.skillCooldown = hunter.talent === 'detention' ? 6.4 : 7.5;
+
+        this.pulseEffects.push({
+          id: `pulse_in_${Date.now()}`,
+          x: hunter.x,
+          y: hunter.y,
+          maxRadius: 155,
+          life: 0.45,
+          maxLife: 0.45,
+          color: hunter.wuChangForm === 'white' ? '#f8fafc' : '#a855f7',
+        });
+
+        if (hunter.wuChangForm === 'black') {
+          for (const s of activeSurvivors) {
+            if (Math.hypot(s.x - hunter.x, s.y - hunter.y) < 165) {
+              s.magnetSlowTimer = Math.max(s.magnetSlowTimer, 2.0);
+            }
+          }
+        }
+        this.addNotice(
+          hunter.x,
+          hunter.y,
+          hunter.wuChangForm === 'white' ? 'Bạch Vô Thường · Nhập Hồn!' : 'Hắc Vô Thường · Nhiếp Hồn!',
+          hunter.wuChangForm === 'white' ? '#e2e8f0' : '#c084fc',
+        );
+        if (this.isLocalSoundNear(hunter.x, hunter.y)) idvAudio.butterflyDash();
+        return;
+      }
+
+      // === GEISHA: [F] Swallowtail Dash ===
+      const target = this.findGeishaDashTarget(hunter);
       hunter.geishaForm = 'prajna';
-      hunter.geishaDashTimer = 0.46;
-      hunter.geishaDashTargetX = target.x;
-      hunter.geishaDashTargetY = target.y;
-      hunter.skillCooldown = hunter.talent === 'detention' ? 6.5 : 7.5;
-      const dx = target.x - hunter.x;
-      const dy = target.y - hunter.y;
-      const d = Math.hypot(dx, dy) || 1;
-      hunter.facingX = dx / d;
-      hunter.facingY = dy / d;
-      this.addNotice(hunter.x, hunter.y, 'Sát Na · Bướm Quỷ!', '#f87171');
-      for (let i = 0; i < 14; i++) {
-        this.spawnParticle(hunter.x, hunter.y, (Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 0.7, 5, '#ef4444', 'petal');
+
+      if (target) {
+        hunter.geishaDashTimer = target.kind === 'lunge' ? 0.25 : 0.44;
+        hunter.geishaDashTargetX = target.x;
+        hunter.geishaDashTargetY = target.y;
+        hunter.geishaDashTargetActorId = target.actorId;
+        hunter.skillCooldown =
+          target.kind === 'lunge'
+            ? 3.8
+            : hunter.talent === 'detention'
+              ? 5.5
+              : 6.5;
+
+        const dx = target.x - hunter.x;
+        const dy = target.y - hunter.y;
+        const d = Math.hypot(dx, dy) || 1;
+        hunter.facingX = dx / d;
+        hunter.facingY = dy / d;
+
+        const noticeText =
+          target.kind === 'lunge'
+            ? 'Vũ Điệu Hồng Điệp!'
+            : target.kind === 'marked'
+              ? 'Sát Na Truy Bướm!'
+              : 'Sát Na · Bướm Quỷ!';
+        this.addNotice(hunter.x, hunter.y, noticeText, '#f87171');
+      } else {
+        hunter.skillCooldown = 1.4;
+        this.addNotice(hunter.x, hunter.y, 'Bị Nhìn Mặt · Thả Bướm [R]!', '#fca5a5');
+        if (this.isLocalSoundNear(hunter.x, hunter.y)) idvAudio.stareBack();
+        return;
+      }
+
+      for (let i = 0; i < 16; i++) {
+        this.spawnParticle(hunter.x, hunter.y, (Math.random() - 0.5) * 150, (Math.random() - 0.5) * 150, 0.7, 5, '#ef4444', 'petal');
       }
       if (this.isLocalSoundNear(hunter.x, hunter.y)) idvAudio.butterflyDash();
       return;
     }
 
     if (action === 'secondary') {
-      // Drop Swallowtail Butterfly ahead
-      if (hunter.actionAnimTimer > 0) return;
-      const tx = Math.max(80, Math.min(MAP_WIDTH - 80, hunter.x + hunter.facingX * 260));
-      const ty = Math.max(80, Math.min(MAP_HEIGHT - 80, hunter.y + hunter.facingY * 260));
+      if (hunter.secondaryCooldown > 0) return;
+
+      // === THE RIPPER: [R] Foggy Concealment Stealth ===
+      if (hunter.characterId === 'ripper') {
+        hunter.stealthTimer = 4.5;
+        hunter.secondaryCooldown = 9.5;
+        this.addNotice(hunter.x, hunter.y, 'Ẩn Thân Sương Mù (+Tốc)!', '#cbd5e1');
+        for (let i = 0; i < 16; i++) {
+          this.spawnParticle(hunter.x, hunter.y, (Math.random() - 0.5) * 90, (Math.random() - 0.5) * 90, 0.75, 6, '#94a3b8', 'mist');
+        }
+        if (this.isLocalSoundNear(hunter.x, hunter.y)) idvAudio.perfumeSpray();
+        return;
+      }
+
+      // === WU CHANG: [R] Soul Siphon Bell ===
+      if (hunter.characterId === 'wu_chang') {
+        hunter.secondaryCooldown = 8.5;
+        this.pulseEffects.push({
+          id: `bell_${Date.now()}`,
+          x: hunter.x,
+          y: hunter.y,
+          maxRadius: 240,
+          life: 0.55,
+          maxLife: 0.55,
+          color: '#a855f7',
+        });
+        const survivors = this.getSurvivors();
+        let hitAny = false;
+        for (const s of survivors) {
+          if ((s.state === 'healthy' || s.state === 'injured') && Math.hypot(s.x - hunter.x, s.y - hunter.y) <= 240) {
+            s.magnetSlowTimer = Math.max(s.magnetSlowTimer, 2.8);
+            hitAny = true;
+          }
+        }
+        this.addNotice(hunter.x, hunter.y, hitAny ? 'Chuông Đoạt Hồn (-Tốc)!' : 'Rung Chuông Hồn!', '#d8b4fe');
+        if (this.isLocalSoundNear(hunter.x, hunter.y)) idvAudio.terrorShock();
+        return;
+      }
+
+      // === GEISHA: Smart-aimed Yến Vĩ Điệp (Swallowtail Butterfly Toss) ===
+      const activeSurvivors = this.getSurvivors().filter(
+        (s) => s.state === 'healthy' || s.state === 'injured',
+      );
+      const nearest = activeSurvivors
+        .sort((a, b) => Math.hypot(a.x - hunter.x, a.y - hunter.y) - Math.hypot(b.x - hunter.x, b.y - hunter.y))[0];
+
+      let tx = hunter.x + hunter.facingX * 260;
+      let ty = hunter.y + hunter.facingY * 260;
+
+      if (nearest) {
+        const d = Math.hypot(nearest.x - hunter.x, nearest.y - hunter.y);
+        if (d < 480) {
+          const throwDist = Math.min(d, 310);
+          const nx = (nearest.x - hunter.x) / (d || 1);
+          const ny = (nearest.y - hunter.y) / (d || 1);
+          tx = hunter.x + nx * throwDist;
+          ty = hunter.y + ny * throwDist;
+          hunter.facingX = nx;
+          hunter.facingY = ny;
+
+          if (Math.hypot(tx - nearest.x, ty - nearest.y) < 75) {
+            nearest.butterflyAttachedTimer = 6.0;
+            this.addNotice(nearest.x, nearest.y, 'Dính Yến Vĩ Điệp!', '#fb7185');
+          }
+        }
+      }
+
+      tx = Math.max(70, Math.min(MAP_WIDTH - 70, tx));
+      ty = Math.max(70, Math.min(MAP_HEIGHT - 70, ty));
       this.butterflies.push({
         id: `bf_${Date.now()}_${Math.random()}`,
         x: tx,
         y: ty,
-        life: 25,
+        life: 24,
       });
       if (this.butterflies.length > 3) this.butterflies.shift();
-      hunter.actionAnimTimer = 0.35;
+      hunter.secondaryCooldown = 3.2;
+      hunter.actionAnimTimer = 0.25;
       this.addNotice(tx, ty, 'Yến Vĩ Điệp', '#fb7185');
-      for (let i = 0; i < 8; i++) {
-        this.spawnParticle(tx, ty, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.6, 4, '#fb7185', 'petal');
+      for (let i = 0; i < 10; i++) {
+        this.spawnParticle(tx, ty, (Math.random() - 0.5) * 65, (Math.random() - 0.5) * 65, 0.6, 4.5, '#fb7185', 'petal');
       }
+      if (this.isLocalSoundNear(tx, ty)) idvAudio.geishaSwing();
       return;
     }
 
@@ -789,16 +1106,27 @@ export class IdvWorldSimulation {
     }
   }
 
-  private findGeishaDashTarget(hunter: ActorEntity): { x: number; y: number } | null {
-    // 1. Check nearby dropped Butterfly first (bypasses stare!)
+  private findGeishaDashTarget(
+    hunter: ActorEntity,
+  ): { x: number; y: number; actorId: string | null; kind: 'marked' | 'sight' | 'butterfly' | 'lunge' } | null {
     const activeSurvivors = this.getSurvivors().filter(
       (s) => s.state === 'healthy' || s.state === 'injured',
     );
+
+    // 1. Marked Survivor carrying Swallowtail Butterfly (ignores stare & walls!)
+    const markedSur = activeSurvivors
+      .filter((s) => s.butterflyAttachedTimer > 0 && Math.hypot(s.x - hunter.x, s.y - hunter.y) < 580)
+      .sort((a, b) => Math.hypot(a.x - hunter.x, a.y - hunter.y) - Math.hypot(b.x - hunter.x, b.y - hunter.y))[0];
+    if (markedSur) {
+      return { x: markedSur.x, y: markedSur.y, actorId: markedSur.id, kind: 'marked' };
+    }
+
+    // 2. Placed Butterfly Mark within dash range (ignores stare & walls!)
     let bestButterfly: ButterflyMark | null = null;
     let bestBfScore = Infinity;
     for (const bf of this.butterflies) {
       const distFromHunter = Math.hypot(bf.x - hunter.x, bf.y - hunter.y);
-      if (distFromHunter > 480 || distFromHunter < 45) continue;
+      if (distFromHunter > 560 || distFromHunter < 42) continue;
       for (const s of activeSurvivors) {
         const dSur = Math.hypot(s.x - bf.x, s.y - bf.y);
         if (dSur < bestBfScore) {
@@ -807,30 +1135,39 @@ export class IdvWorldSimulation {
         }
       }
     }
-    if (bestButterfly && bestBfScore < 260) {
-      return { x: bestButterfly.x, y: bestButterfly.y };
+    if (bestButterfly && bestBfScore < 300) {
+      return { x: bestButterfly.x, y: bestButterfly.y, actorId: null, kind: 'butterfly' };
     }
 
-    // 2. Otherwise dash directly to nearest unobstructed Survivor if NOT stared at
-    if (hunter.beingStaredAt) return null;
-
-    let bestSur: ActorEntity | null = null;
-    let bestDist = 470;
-    for (const s of activeSurvivors) {
-      const d = Math.hypot(s.x - hunter.x, s.y - hunter.y);
-      if (d > 65 && d < bestDist && hasLineOfSight(hunter.x, hunter.y, s.x, s.y, this.obstacles)) {
-        bestDist = d;
-        bestSur = s;
+    // 3. Direct sight dash onto unobstructed Survivor when NOT stared at
+    if (!hunter.beingStaredAt) {
+      let bestSur: ActorEntity | null = null;
+      let bestDist = 520;
+      for (const s of activeSurvivors) {
+        const d = Math.hypot(s.x - hunter.x, s.y - hunter.y);
+        if (d > 58 && d < bestDist && hasLineOfSight(hunter.x, hunter.y, s.x, s.y, this.obstacles)) {
+          bestDist = d;
+          bestSur = s;
+        }
       }
-    }
-    if (bestSur) {
-      return { x: bestSur.x, y: bestSur.y };
+      if (bestSur) {
+        return { x: bestSur.x, y: bestSur.y, actorId: bestSur.id, kind: 'sight' };
+      }
     }
 
     if (bestButterfly) {
-      return { x: bestButterfly.x, y: bestButterfly.y };
+      return { x: bestButterfly.x, y: bestButterfly.y, actorId: null, kind: 'butterfly' };
     }
-    return null;
+
+    // If explicitly stared at without any butterfly anchor, stare interrupts dash!
+    if (hunter.beingStaredAt) {
+      return null;
+    }
+
+    // 4. Shadow-Flutter Lunge fallback forward so [F] always feels snappy!
+    const lx = Math.max(70, Math.min(MAP_WIDTH - 70, hunter.x + hunter.facingX * 210));
+    const ly = Math.max(70, Math.min(MAP_HEIGHT - 70, hunter.y + hunter.facingY * 210));
+    return { x: lx, y: ly, actorId: null, kind: 'lunge' };
   }
 
   public step(dt: number, viewWidth = 1280, viewHeight = 760) {
@@ -844,10 +1181,44 @@ export class IdvWorldSimulation {
     this.elapsedSec += clampedDt;
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - clampedDt * 24);
 
-    // Update Butterflies & Pallets
+    // Update Butterflies & Check Survivor Butterfly Attachment
+    const survivors = this.getSurvivors();
     for (let i = this.butterflies.length - 1; i >= 0; i--) {
-      this.butterflies[i].life -= clampedDt;
-      if (this.butterflies[i].life <= 0) this.butterflies.splice(i, 1);
+      const bf = this.butterflies[i];
+      bf.life -= clampedDt;
+      let consumed = false;
+      for (const s of survivors) {
+        if ((s.state === 'healthy' || s.state === 'injured') && Math.hypot(s.x - bf.x, s.y - bf.y) < 46) {
+          s.butterflyAttachedTimer = 6.0;
+          this.addNotice(s.x, s.y, 'Bị Yến Vĩ Điệp Bám!', '#fb7185');
+          consumed = true;
+          break;
+        }
+      }
+      if (consumed || bf.life <= 0) this.butterflies.splice(i, 1);
+    }
+
+    // Update Sprinting Scratch Marks
+    for (let i = this.scratchMarks.length - 1; i >= 0; i--) {
+      this.scratchMarks[i].life -= clampedDt;
+      if (this.scratchMarks[i].life <= 0) this.scratchMarks.splice(i, 1);
+    }
+    this.scratchAccum += clampedDt;
+    if (this.scratchAccum >= 0.24) {
+      this.scratchAccum = 0;
+      for (const s of survivors) {
+        const spd = Math.hypot(s.vx, s.vy);
+        if ((s.state === 'healthy' || s.state === 'injured') && spd > 165) {
+          this.scratchMarks.push({
+            x: s.x + (Math.random() - 0.5) * 14,
+            y: s.y + (Math.random() - 0.5) * 14,
+            angle: Math.atan2(s.vy, s.vx),
+            life: 3.6,
+            maxLife: 3.6,
+          });
+          if (this.scratchMarks.length > 48) this.scratchMarks.shift();
+        }
+      }
     }
 
     for (const p of this.pallets) {
@@ -860,24 +1231,67 @@ export class IdvWorldSimulation {
       }
     }
 
-    // Update Geisha Stare Check
+    // Update Pulse Effects
+    for (let i = this.pulseEffects.length - 1; i >= 0; i--) {
+      this.pulseEffects[i].life -= clampedDt;
+      if (this.pulseEffects[i].life <= 0) this.pulseEffects.splice(i, 1);
+    }
+
+    // Update Ripper Fog Blades (pierce walls, deal 1 hit or break Seer Owl!)
     const hunter = this.getHunter();
-    const survivors = this.getSurvivors();
+    for (let i = this.fogBlades.length - 1; i >= 0; i--) {
+      const fb = this.fogBlades[i];
+      fb.x += fb.vx * clampedDt;
+      fb.y += fb.vy * clampedDt;
+      fb.life -= clampedDt;
+      if (Math.random() < 0.7) {
+        this.spawnParticle(fb.x, fb.y, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, 0.3, 4, '#fb7185', 'mist');
+      }
+      for (const s of survivors) {
+        if (
+          (s.state === 'healthy' || s.state === 'injured') &&
+          s.invulnTimer <= 0 &&
+          !fb.hitIds.includes(s.id) &&
+          Math.hypot(s.x - fb.x, s.y - fb.y) <= s.radius + 20
+        ) {
+          fb.hitIds.push(s.id);
+          const res = applyHunterHitToSurvivor(hunter, s, false);
+          this.screenShake = 8;
+          if (res.blockedByOwl) {
+            this.addNotice(s.x, s.y, 'Cú Bảo Vệ Chặn Sương Đao!', '#93c5fd');
+            if (this.isLocalSoundNear(s.x, s.y)) idvAudio.perfumeRewind();
+          } else if (res.triggeredIronWill) {
+            this.addNotice(s.x, s.y, 'Kiên Cường: Trì Hoãn Gục 5.5s!', '#bef264');
+            if (this.isLocalSoundNear(s.x, s.y)) idvAudio.geishaHit();
+          } else {
+            this.addNotice(s.x, s.y, 'Trúng Sương Đao · Hồi Đòn 2.0s', '#fb7185');
+            if (this.isLocalSoundNear(s.x, s.y)) idvAudio.geishaHit();
+          }
+          fb.life = 0;
+          break;
+        }
+      }
+      if (fb.life <= 0 || fb.x < 0 || fb.x > MAP_WIDTH || fb.y < 0 || fb.y > MAP_HEIGHT) {
+        this.fogBlades.splice(i, 1);
+      }
+    }
+
+    // Update Geisha Stare Check (only slows/interrupts Geisha!)
     let stared = false;
-    for (const s of survivors) {
-      if ((s.state === 'healthy' || s.state === 'injured') && s.stareActive) {
-        const d = Math.hypot(hunter.x - s.x, hunter.y - s.y);
-        if (d < 460 && hasLineOfSight(s.x, s.y, hunter.x, hunter.y, this.obstacles)) {
-          stared = true;
-          // Auto face Geisha while holding Stare Back
-          s.facingX = (hunter.x - s.x) / (d || 1);
-          s.facingY = (hunter.y - s.y) / (d || 1);
+    if (hunter.characterId === 'geisha') {
+      for (const s of survivors) {
+        if ((s.state === 'healthy' || s.state === 'injured') && s.stareActive) {
+          const d = Math.hypot(hunter.x - s.x, hunter.y - s.y);
+          if (d < 460 && hasLineOfSight(s.x, s.y, hunter.x, hunter.y, this.obstacles)) {
+            stared = true;
+            s.facingX = (hunter.x - s.x) / (d || 1);
+            s.facingY = (hunter.y - s.y) / (d || 1);
+          }
         }
       }
     }
     hunter.beingStaredAt = stared;
     if (stared && hunter.geishaDashTimer > 0) {
-      // Cancel direct stare dash if no nearby butterfly!
       const nearBf = this.butterflies.some((b) => Math.hypot(b.x - hunter.geishaDashTargetX, b.y - hunter.geishaDashTargetY) < 40);
       if (!nearBf) {
         hunter.geishaDashTimer = 0;
@@ -925,6 +1339,7 @@ export class IdvWorldSimulation {
       idvAudio.matchEnd(localWon);
       this.result = {
         mode: this.mode,
+        mapId: this.mapId,
         winner: outcome.winner,
         reason: outcome.reason,
         durationSec: this.elapsedSec,
@@ -955,8 +1370,13 @@ export class IdvWorldSimulation {
     if (actor.invulnTimer > 0) actor.invulnTimer = Math.max(0, actor.invulnTimer - dt);
     if (actor.stunTimer > 0) actor.stunTimer = Math.max(0, actor.stunTimer - dt);
     if (actor.skillCooldown > 0) actor.skillCooldown = Math.max(0, actor.skillCooldown - dt);
+    if (actor.secondaryCooldown > 0) actor.secondaryCooldown = Math.max(0, actor.secondaryCooldown - dt);
+    if (actor.butterflyAttachedTimer > 0) actor.butterflyAttachedTimer = Math.max(0, actor.butterflyAttachedTimer - dt);
     if (actor.brokenWindowsCooldown > 0) actor.brokenWindowsCooldown = Math.max(0, actor.brokenWindowsCooldown - dt);
     if (actor.actionAnimTimer > 0) actor.actionAnimTimer = Math.max(0, actor.actionAnimTimer - dt);
+    if (actor.owlShieldTimer > 0) actor.owlShieldTimer = Math.max(0, actor.owlShieldTimer - dt);
+    if (actor.magnetSlowTimer > 0) actor.magnetSlowTimer = Math.max(0, actor.magnetSlowTimer - dt);
+    if (actor.stealthTimer > 0) actor.stealthTimer = Math.max(0, actor.stealthTimer - dt);
     if (actor.quickChatTimer > 0) {
       actor.quickChatTimer -= dt;
       if (actor.quickChatTimer <= 0) actor.quickChatText = null;
@@ -1023,7 +1443,8 @@ export class IdvWorldSimulation {
   }
 
   private checkHunterMeleeHit(hunter: ActorEntity) {
-    const reach = 74;
+    const reach =
+      hunter.characterId === 'wu_chang' && hunter.wuChangForm === 'white' ? 94 : 82;
     const survivors = this.getSurvivors();
     for (const sur of survivors) {
       if (
@@ -1042,19 +1463,31 @@ export class IdvWorldSimulation {
       const dist = Math.hypot(dx, dy);
       if (dist <= reach + sur.radius) {
         const dot = (dx * hunter.facingX + dy * hunter.facingY) / (dist || 1);
-        if (dot > -0.15 || dist < 44) {
+        if (dot > -0.3 || dist < 48) {
           hunter.attackHitIds.push(sur.id);
           const isTerrorShock = sur.vaultTimer > 0 || sur.actionAnimTimer > 0.05;
           const res = applyHunterHitToSurvivor(hunter, sur, isTerrorShock);
 
-          this.screenShake = isTerrorShock ? 15 : 9;
+          this.screenShake = res.blockedByOwl ? 6 : isTerrorShock ? 15 : 9;
           for (let i = 0; i < 16; i++) {
             const ang = Math.random() * Math.PI * 2;
             const spd = 60 + Math.random() * 110;
-            this.spawnParticle(sur.x, sur.y, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.55, 4, '#ef4444', 'blood');
+            this.spawnParticle(
+              sur.x,
+              sur.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd,
+              0.55,
+              4,
+              res.blockedByOwl ? '#dbeafe' : '#ef4444',
+              res.blockedByOwl ? 'spark' : 'blood',
+            );
           }
 
-          if (res.wasTerrorShock) {
+          if (res.blockedByOwl) {
+            this.addNotice(sur.x, sur.y, 'Cú Bảo Vệ Chặn Đòn! · Hồi Đòn 2.0s', '#93c5fd');
+            if (this.isLocalSoundNear(sur.x, sur.y)) idvAudio.perfumeRewind();
+          } else if (res.wasTerrorShock) {
             this.addNotice(sur.x, sur.y, 'CHẤN ĐỘNG KINH HOÀNG! (2x)', '#f43f5e');
             if (this.isLocalSoundNear(sur.x, sur.y)) idvAudio.terrorShock();
           } else if (res.triggeredIronWill) {
@@ -1098,24 +1531,34 @@ export class IdvWorldSimulation {
       return;
     }
 
-    // Geisha Swallowtail Dash movement (flies over walls!)
+    // Geisha Swallowtail Dash movement (tracks target Survivor smoothly & flies over walls!)
     if (actor.role === 'hunter' && actor.geishaDashTimer > 0) {
       actor.geishaDashTimer = Math.max(0, actor.geishaDashTimer - dt);
+      if (actor.geishaDashTargetActorId) {
+        const locked = this.actors.find((a) => a.id === actor.geishaDashTargetActorId);
+        if (locked && (locked.state === 'healthy' || locked.state === 'injured')) {
+          actor.geishaDashTargetX = locked.x;
+          actor.geishaDashTargetY = locked.y;
+        }
+      }
       const dx = actor.geishaDashTargetX - actor.x;
       const dy = actor.geishaDashTargetY - actor.y;
       const d = Math.hypot(dx, dy);
-      if (d < 22) {
+      if (d < 26) {
         actor.geishaDashTimer = 0;
+        actor.geishaDashTargetActorId = null;
       } else {
-        const stepDist = Math.min(d, 740 * dt);
+        const stepDist = Math.min(d, 860 * dt);
+        actor.facingX = dx / d;
+        actor.facingY = dy / d;
         actor.x = Math.max(60, Math.min(MAP_WIDTH - 60, actor.x + (dx / d) * stepDist));
         actor.y = Math.max(60, Math.min(MAP_HEIGHT - 60, actor.y + (dy / d) * stepDist));
-        if (Math.random() < 0.7) {
+        if (Math.random() < 0.78) {
           this.spawnParticle(actor.x, actor.y, (Math.random() - 0.5) * 40, (Math.random() - 0.5) * 40, 0.5, 4.5, '#f43f5e', 'petal');
         }
       }
       if (actor.geishaDashTimer <= 0) {
-        // Ensure Geisha isn't stuck inside an obstacle after dash
+        actor.geishaDashTargetActorId = null;
         const solid = this.getSolidRectsForActor(actor);
         const safe = resolveCircleMovement(actor.x, actor.y, 0, 0, actor.radius, solid);
         actor.x = safe.x;
@@ -1160,11 +1603,12 @@ export class IdvWorldSimulation {
     let speed = actor.role === 'hunter' ? HUNTER_BASE_SPEED : SURVIVOR_BASE_SPEED;
     if (actor.role === 'hunter') {
       if (actor.attackPhase === 'recovery') {
-        // Nearly stationary blade wipe during strict 2.0s recovery!
         speed *= actor.attackDidHit ? 0.24 : 0.42;
       } else if (actor.attackPhase === 'windup' || actor.attackPhase === 'active') {
-        speed *= 1.12; // Slight lunge
+        speed *= 1.12;
       }
+      if (actor.stealthTimer > 0) speed *= 1.16;
+      if (actor.characterId === 'wu_chang' && actor.wuChangForm === 'white') speed *= 1.09;
       if (actor.beingStaredAt) speed *= 0.9;
       if (actor.carryingSurvivorId) speed *= 0.85;
       actor.geishaForm = this.inChase || actor.beingStaredAt || actor.attackPhase !== 'idle' ? 'prajna' : 'beauty';
@@ -1175,7 +1619,8 @@ export class IdvWorldSimulation {
         if (actor.hitSpeedBoostTimer > 0) speed *= 1.48;
         if (actor.isHealingSelf) speed *= 0.56;
         if (actor.talent === 'borrowed_time' && actor.health === 1) speed *= 1.1;
-        if (actor.stareActive) speed *= 0.86;
+        if (actor.stareActive) speed *= actor.characterId === 'seer' ? 0.96 : 0.86;
+        if (actor.magnetSlowTimer > 0) speed *= 0.72;
       }
     }
 
@@ -1221,8 +1666,12 @@ export class IdvWorldSimulation {
 
       if (cip.beingDecodedBy.length > 0) {
         anyDecoding = true;
-        const mult = cip.beingDecodedBy.length > 1 ? 1.65 : 1.0;
-        cip.progress += (dt / 18) * mult; // ~18s solo cipher decode
+        const baseWeight = cip.beingDecodedBy.reduce((acc, sid) => {
+          const dec = survivors.find((s) => s.id === sid);
+          return acc + (dec?.characterId === 'prospector' ? 1.15 : 1.0);
+        }, 0);
+        const mult = cip.beingDecodedBy.length > 1 ? 1.55 + (baseWeight - 2) * 0.25 : baseWeight;
+        cip.progress += (dt / 18) * mult; // ~18s solo cipher decode (Prospector 15% faster)
         cip.sparkTimer += dt;
         if (cip.sparkTimer > 0.45) {
           cip.sparkTimer = 0;
@@ -1383,6 +1832,11 @@ export class IdvWorldSimulation {
         this.localPrompt = '[E] Nhảy Cửa Sổ';
         return;
       }
+      const chest = this.chests.find((c) => !c.opened && Math.hypot(c.x - local.x, c.y - local.y) < 68);
+      if (chest) {
+        this.localPrompt = `[E] Mở Rương (${chest.rewardLabel})`;
+        return;
+      }
       if (this.mode === '1v4') {
         if (this.hatch.open && Math.hypot(local.x - this.hatch.x, local.y - this.hatch.y) < 62) {
           this.localPrompt = '[E] Nhảy Xuống Hầm Thoát';
@@ -1490,13 +1944,29 @@ export class IdvWorldSimulation {
 
     this.setSlotInput(hunter.slotIndex, { moveX: mx, moveY: my });
 
-    // Dash if far enough & unobstructed
-    if (dist > 175 && dist < 440 && hunter.skillCooldown <= 0 && !hunter.beingStaredAt && Math.random() < 0.08) {
-      this.performHunterAction(hunter, 'skill');
+    // Hunter skill triggers tailored per character
+    if (hunter.characterId === 'ripper') {
+      if (dist > 260 && hunter.secondaryCooldown <= 0 && Math.random() < 0.05) {
+        this.performHunterAction(hunter, 'secondary');
+      } else if (dist > 110 && dist < 440 && hunter.skillCooldown <= 0 && hunter.attackPhase === 'idle' && Math.random() < 0.06) {
+        hunter.facingX = dx / dist;
+        hunter.facingY = dy / dist;
+        this.performHunterAction(hunter, 'skill');
+      }
+    } else if (hunter.characterId === 'wu_chang') {
+      if (dist < 220 && hunter.secondaryCooldown <= 0 && Math.random() < 0.06) {
+        this.performHunterAction(hunter, 'secondary');
+      } else if (dist > 200 && dist < 470 && hunter.skillCooldown <= 0 && Math.random() < 0.07) {
+        this.performHunterAction(hunter, 'skill');
+      }
+    } else {
+      if (dist > 175 && dist < 440 && hunter.skillCooldown <= 0 && !hunter.beingStaredAt && Math.random() < 0.08) {
+        this.performHunterAction(hunter, 'skill');
+      }
     }
 
     // Swing when in range!
-    if (dist <= 78 && hunter.attackPhase === 'idle') {
+    if (dist <= (hunter.characterId === 'wu_chang' && hunter.wuChangForm === 'white' ? 86 : 78) && hunter.attackPhase === 'idle') {
       hunter.facingX = dx / dist;
       hunter.facingY = dy / dist;
       this.performHunterAction(hunter, 'attack');
@@ -1519,7 +1989,7 @@ export class IdvWorldSimulation {
       sur.isHealingSelf = false;
     }
 
-    // In Chase (Geisha within 340px or 1v1 mode always kiting!)
+    // In Chase (within 340px or 1v1 mode always kiting!)
     if (distToHunter < 360 || this.mode === '1v1') {
       // Perfumer sprays before taking a hit
       if (
@@ -1535,8 +2005,27 @@ export class IdvWorldSimulation {
       if (sur.characterId === 'perfumer' && sur.perfumeSnapshot && sur.health < sur.perfumeSnapshot.health) {
         this.activateSurvivorSkill(sur);
       }
-      // Mercenary dashes away when Geisha closes in
+      // Mercenary dashes away when Hunter closes in
       if (sur.characterId === 'mercenary' && sur.skillCharges > 0 && sur.skillCooldown <= 0 && distToHunter < 135) {
+        this.activateSurvivorSkill(sur);
+      }
+      // Seer pops White Owl shield when Hunter winds up or closes in
+      if (
+        sur.characterId === 'seer' &&
+        sur.owlShieldTimer <= 0 &&
+        sur.skillCharges > 0 &&
+        sur.skillCooldown <= 0 &&
+        (distToHunter < 115 || (distToHunter < 170 && hunter.attackPhase === 'windup'))
+      ) {
+        this.activateSurvivorSkill(sur);
+      }
+      // Prospector triggers magnet repulsion when Hunter closes < 120px
+      if (
+        sur.characterId === 'prospector' &&
+        sur.skillCharges > 0 &&
+        sur.skillCooldown <= 0 &&
+        distToHunter < 120
+      ) {
         this.activateSurvivorSkill(sur);
       }
 
@@ -1669,6 +2158,7 @@ export class IdvWorldSimulation {
     const ciphersDone = this.ciphers.filter((c) => c.decoded).length;
     return {
       mode: this.mode,
+      mapId: this.mapId,
       elapsedSec: this.elapsedSec,
       kiteTargetSec: KITE_WIN_SECONDS_1V1,
       ciphersDone,
@@ -1682,13 +2172,18 @@ export class IdvWorldSimulation {
       localState: local.state,
       localSkillCharges: local.skillCharges,
       localSkillCooldown: local.skillCooldown,
+      localSecondaryCooldown: local.secondaryCooldown,
       localPerfumeActive: Boolean(local.perfumeSnapshot),
+      localOwlActive: local.owlShieldTimer > 0,
       localHealingSelf: local.isHealingSelf,
       localSelfHealProgress: local.selfHealProgress,
       localStareActive: local.stareActive,
+      hunterCharacter: hunter.characterId,
       hunterRecoveryTimer: hunter.attackPhase === 'recovery' ? hunter.attackTimer : 0,
       hunterStunTimer: hunter.stunTimer,
       hunterForm: hunter.geishaForm,
+      hunterStealthActive: hunter.stealthTimer > 0,
+      wuChangForm: hunter.wuChangForm,
       beingStaredAt: hunter.beingStaredAt,
       terrorLevel: this.terrorLevel,
       promptText: this.localPrompt,
@@ -1720,6 +2215,10 @@ export class IdvWorldSimulation {
         progress: c.progress,
         decoded: c.decoded,
       })),
+      chests: this.chests.map((c) => ({
+        id: c.id,
+        opened: c.opened,
+      })),
       exitGates: this.exitGates.map((g) => ({
         id: g.id,
         powered: g.powered,
@@ -1733,6 +2232,8 @@ export class IdvWorldSimulation {
       })),
       hatchOpen: this.hatch.open,
       butterflies: this.butterflies.map((b) => ({ ...b })),
+      fogBlades: this.fogBlades.map((f) => ({ ...f })),
+      pulseEffects: this.pulseEffects.map((p) => ({ ...p })),
     };
   }
 
@@ -1741,6 +2242,8 @@ export class IdvWorldSimulation {
     this.actors = snap.actors;
     this.hatch.open = snap.hatchOpen;
     this.butterflies = snap.butterflies;
+    if (snap.fogBlades) this.fogBlades = snap.fogBlades;
+    if (snap.pulseEffects) this.pulseEffects = snap.pulseEffects;
     for (const ps of snap.pallets) {
       const target = this.pallets.find((p) => p.id === ps.id);
       if (target) Object.assign(target, ps);
@@ -1748,6 +2251,12 @@ export class IdvWorldSimulation {
     for (const cs of snap.ciphers) {
       const target = this.ciphers.find((c) => c.id === cs.id);
       if (target) Object.assign(target, cs);
+    }
+    if (snap.chests) {
+      for (const ch of snap.chests) {
+        const target = this.chests.find((c) => c.id === ch.id);
+        if (target) target.opened = ch.opened;
+      }
     }
     for (const gs of snap.exitGates) {
       const target = this.exitGates.find((g) => g.id === gs.id);

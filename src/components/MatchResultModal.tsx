@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, RotateCcw, Shield, Skull } from 'lucide-react';
-import { CHARACTER_PROFILES } from '../game/idvData';
+import { CHARACTER_PROFILES, MAP_CONFIGS } from '../game/idvData';
 import type { MatchResultSummary, RoleType } from '../game/idvTypes';
 
 interface MatchResultModalProps {
@@ -17,9 +17,10 @@ export const MatchResultModal: React.FC<MatchResultModalProps> = ({
   onReturnTitle,
 }) => {
   const localWon = result.winner === localRole;
+  const mapName = MAP_CONFIGS[result.mapId]?.name ?? 'Nhà Thờ Đỏ';
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07070d]/85">
+    <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07070d]/85 overflow-y-auto">
       <div className="w-full max-w-2xl bg-[#13121f] border border-amber-600/45 rounded-2xl p-6 shadow-2xl space-y-5">
         <div className="flex items-start justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3">
@@ -34,7 +35,7 @@ export const MatchResultModal: React.FC<MatchResultModalProps> = ({
             )}
             <div>
               <p className="text-xs uppercase tracking-widest text-slate-400 font-semibold">
-                {result.mode === '1v1' ? 'Kết Quả Đấu Đơn 1v1' : 'Kết Quả Sinh Tồn 1v4'}
+                {result.mode === '1v1' ? 'Kết Quả Đấu Đơn 1v1' : 'Kết Quả Sinh Tồn 1v4'} · {mapName}
               </p>
               <h2
                 className={`font-display text-2xl md:text-3xl font-extrabold ${

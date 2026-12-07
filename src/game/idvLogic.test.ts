@@ -8,7 +8,15 @@ import {
   hasLineOfSight,
   resolveCircleMovement,
 } from './idvLogic';
-import { HUNTER_HIT_RECOVERY_SEC, KITE_WIN_SECONDS_1V1 } from './idvData';
+import {
+  CHARACTER_PROFILES,
+  HUNTER_HIT_RECOVERY_SEC,
+  HUNTER_LIST,
+  KITE_WIN_SECONDS_1V1,
+  MAP_LIST,
+  SURVIVOR_LIST,
+  createManorMapLayout,
+} from './idvData';
 import type { ActorEntity, ObstacleRect, PalletObject } from './idvTypes';
 
 function makeActor(overrides: Partial<ActorEntity>): ActorEntity {
@@ -55,17 +63,24 @@ function makeActor(overrides: Partial<ActorEntity>): ActorEntity {
     attackHitIds: [],
     skillCharges: 3,
     skillCooldown: 0,
+    secondaryCooldown: 0,
     perfumeSnapshot: null,
     elbowDashTimer: 0,
     elbowDashVx: 0,
     elbowDashVy: 0,
+    owlShieldTimer: 0,
+    magnetSlowTimer: 0,
     geishaForm: 'beauty',
     geishaDashTimer: 0,
     geishaDashTargetX: 0,
     geishaDashTargetY: 0,
+    geishaDashTargetActorId: null,
+    butterflyAttachedTimer: 0,
     beingStaredAt: false,
     stareActive: false,
     presence: 0,
+    stealthTimer: 0,
+    wuChangForm: 'white',
     talent: 'broken_windows',
     brokenWindowsCooldown: 0,
     kiteSeconds: 0,
@@ -166,4 +181,50 @@ test('vault targets cross perpendicular to windows and pallet stun checks proxim
 
   assert.equal(evaluatePalletDropStun(nearHunter, pal), true);
   assert.equal(evaluatePalletDropStun(farHunter, pal), false);
+});
+
+test('all 3 manor maps initialize with valid windows, pallets, chests, and distinct layouts', () => {
+  assert.equal(MAP_LIST.length, 3);
+  for (const mapId of MAP_LIST) {
+    const layout = createManorMapLayout(mapId);
+    assert.equal(layout.mapId, mapId);
+    assert.ok(layout.windows.length >= 6);
+    assert.ok(layout.pallets.length >= 8);
+    assert.equal(layout.chests.length, 4);
+    assert.equal(layout.ciphers.length, 7);
+    assert.ok(layout.survivorSpawns.length >= 4);
+    if (mapId === 'moonlit_park') {
+      assert.ok(layout.obstacles.some((o) => o.kind === 'water'));
+    }
+  }
+});
+
+test('Seer White Owl blocks Terror Shock while Hunter still suffers 2.0s recovery and roster has 3 Hunters & 5 Survivors', () => {
+  assert.equal(HUNTER_LIST.length, 3);
+  assert.equal(SURVIVOR_LIST.length, 5);
+  for (const hid of HUNTER_LIST) {
+    assert.equal(CHARACTER_PROFILES[hid].role, 'hunter');
+  }
+  for (const sid of SURVIVOR_LIST) {
+    assert.equal(CHARACTER_PROFILES[sid].role, 'survivor');
+  }
+
+  const ripper = makeActor({ id: 'rip', slotIndex: 0, role: 'hunter', characterId: 'ripper' });
+  const seer = makeActor({
+    id: 'seer',
+    role: 'survivor',
+    characterId: 'seer',
+    health: 2,
+    state: 'healthy',
+    owlShieldTimer: 3.5,
+  });
+
+  const hitRes = applyHunterHitToSurvivor(ripper, seer, true);
+  assert.equal(hitRes.blockedByOwl, true);
+  assert.equal(hitRes.damageDealt, 0);
+  assert.equal(seer.health, 2);
+  assert.equal(seer.state, 'healthy');
+  assert.equal(seer.owlShieldTimer, 0);
+  assert.equal(ripper.attackPhase, 'recovery');
+  assert.equal(ripper.attackTimer, HUNTER_HIT_RECOVERY_SEC);
 });

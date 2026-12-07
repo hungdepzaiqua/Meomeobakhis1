@@ -2,13 +2,15 @@ export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type MatchMode = '1v1' | '1v4';
 
+export type MapId = 'red_church' | 'arms_factory' | 'moonlit_park';
+
 export type PlayFormat = 'solo_vs_ai' | 'online';
 
 export type RoleType = 'survivor' | 'hunter';
 
-export type SurvivorId = 'perfumer' | 'doctor' | 'mercenary';
+export type SurvivorId = 'perfumer' | 'doctor' | 'mercenary' | 'seer' | 'prospector';
 
-export type HunterId = 'geisha';
+export type HunterId = 'geisha' | 'ripper' | 'wu_chang';
 
 export type CharacterId = SurvivorId | HunterId;
 
@@ -28,7 +30,7 @@ export interface ObstacleRect {
   y: number;
   w: number;
   h: number;
-  kind: 'wall' | 'ruin' | 'pillar' | 'crate' | 'grave' | 'bush';
+  kind: 'wall' | 'ruin' | 'pillar' | 'crate' | 'grave' | 'bush' | 'water';
   blocksMovement: boolean;
   blocksSight: boolean;
 }
@@ -39,7 +41,7 @@ export interface WindowVault {
   y: number;
   w: number;
   h: number;
-  orientation: 'h' | 'v'; // 'h' = horizontal wall opening (cross vertically), 'v' = vertical wall opening (cross horizontally)
+  orientation: 'h' | 'v';
 }
 
 export interface PalletObject {
@@ -58,10 +60,26 @@ export interface CipherMachine {
   id: string;
   x: number;
   y: number;
-  progress: number; // 0..1
+  progress: number;
   decoded: boolean;
   beingDecodedBy: string[];
   sparkTimer: number;
+}
+
+export interface SupplyChest {
+  id: string;
+  x: number;
+  y: number;
+  opened: boolean;
+  rewardLabel: string;
+}
+
+export interface ScratchMark {
+  x: number;
+  y: number;
+  angle: number;
+  life: number;
+  maxLife: number;
 }
 
 export interface ExitGate {
@@ -74,7 +92,7 @@ export interface ExitGate {
   switchX: number;
   switchY: number;
   powered: boolean;
-  progress: number; // 0..1
+  progress: number;
   open: boolean;
 }
 
@@ -83,7 +101,7 @@ export interface RocketChair {
   x: number;
   y: number;
   occupiedBy: string | null;
-  countdown: number; // 0..45s
+  countdown: number;
   maxCountdown: number;
 }
 
@@ -106,9 +124,29 @@ export interface ButterflyMark {
   life: number;
 }
 
+export interface FogBladeProjectile {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  hitIds: string[];
+}
+
+export interface PulseEffect {
+  id: string;
+  x: number;
+  y: number;
+  maxRadius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 export interface ActorEntity {
   id: string;
-  slotIndex: number; // 0 for hunter or 1..4 for survivors
+  slotIndex: number;
   name: string;
   role: RoleType;
   characterId: CharacterId;
@@ -123,16 +161,16 @@ export interface ActorEntity {
   radius: number;
 
   // Health & Status
-  health: number; // 2 = full, 1 = injured, 0 = downed
+  health: number;
   maxHealth: number;
   state: ActorHealthState;
   hitSpeedBoostTimer: number;
   invulnTimer: number;
   stunTimer: number;
-  selfHealProgress: number; // 0..1
+  selfHealProgress: number;
   isHealingSelf: boolean;
-  delayedHitTimer: number; // Mercenary Iron Will delayed fear
-  chairCount: number; // 0..2 (3rd time = instant elimination)
+  delayedHitTimer: number;
+  chairCount: number;
   carriedByHunterId: string | null;
   carryingSurvivorId: string | null;
 
@@ -155,8 +193,9 @@ export interface ActorEntity {
   attackHitIds: string[];
 
   // Character Skills
-  skillCharges: number; // Perfumer (3) / Mercenary (3) / Doctor (-1 unlimited)
+  skillCharges: number;
   skillCooldown: number;
+  secondaryCooldown: number;
   perfumeSnapshot: {
     x: number;
     y: number;
@@ -167,15 +206,21 @@ export interface ActorEntity {
   elbowDashTimer: number;
   elbowDashVx: number;
   elbowDashVy: number;
+  owlShieldTimer: number;
+  magnetSlowTimer: number;
 
-  // Geisha specific
+  // Hunter-specific
   geishaForm: 'beauty' | 'prajna';
   geishaDashTimer: number;
   geishaDashTargetX: number;
   geishaDashTargetY: number;
+  geishaDashTargetActorId: string | null;
+  butterflyAttachedTimer: number; // Survivor marked with Swallowtail Butterfly!
   beingStaredAt: boolean;
-  stareActive: boolean; // Survivor actively looking back at Geisha
-  presence: number; // 0..1000
+  stareActive: boolean;
+  presence: number;
+  stealthTimer: number;
+  wuChangForm: 'white' | 'black';
 
   // Telemetry & Social
   talent: TalentId;
@@ -215,6 +260,7 @@ export interface FloatingNotice {
 
 export interface MatchResultSummary {
   mode: MatchMode;
+  mapId: MapId;
   winner: RoleType;
   reason: string;
   durationSec: number;
@@ -250,6 +296,7 @@ export interface OnlineLobbyRoom {
   code: string;
   hostClientId: string;
   mode: MatchMode;
+  mapId: MapId;
   started: boolean;
   members: OnlineLobbyMember[];
 }

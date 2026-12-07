@@ -1,11 +1,17 @@
 import React from 'react';
 import {
+  ArrowLeftRight,
+  Compass,
   Crosshair,
+  Eye,
   Flame,
   HeartPulse,
+  MapPin,
   Shield,
   Skull,
+  Smartphone,
   Sparkles,
+  Swords,
   Users,
   Volume2,
   VolumeX,
@@ -13,11 +19,15 @@ import {
 } from 'lucide-react';
 import {
   CHARACTER_PROFILES,
+  HUNTER_LIST,
+  MAP_CONFIGS,
+  MAP_LIST,
   SURVIVOR_LIST,
   TALENT_PROFILES,
 } from '../game/idvData';
 import type {
   CharacterId,
+  MapId,
   MatchMode,
   OnlineLobbyRoom,
   PlayFormat,
@@ -28,6 +38,8 @@ import type {
 interface TitleScreenProps {
   mode: MatchMode;
   onChangeMode: (mode: MatchMode) => void;
+  mapId: MapId;
+  onChangeMap: (id: MapId) => void;
   playFormat: PlayFormat;
   onChangePlayFormat: (fmt: PlayFormat) => void;
   role: RoleType;
@@ -40,6 +52,8 @@ interface TitleScreenProps {
   onChangePlayerName: (name: string) => void;
   muted: boolean;
   onToggleMute: () => void;
+  landscapeMode: boolean;
+  onToggleLandscape: () => void;
   onlineRoom: OnlineLobbyRoom | null;
   localClientId: string;
   joinCode: string;
@@ -47,12 +61,15 @@ interface TitleScreenProps {
   lobbyError: string | null;
   onCreateRoom: () => void;
   onJoinRoom: () => void;
+  onSwapRoleInRoom: (targetRole?: RoleType) => void;
   onStartMatch: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   mode,
   onChangeMode,
+  mapId,
+  onChangeMap,
   playFormat,
   onChangePlayFormat,
   role,
@@ -65,6 +82,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onChangePlayerName,
   muted,
   onToggleMute,
+  landscapeMode,
+  onToggleLandscape,
   onlineRoom,
   localClientId,
   joinCode,
@@ -72,28 +91,36 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   lobbyError,
   onCreateRoom,
   onJoinRoom,
+  onSwapRoleInRoom,
   onStartMatch,
 }) => {
   const activeProfile = CHARACTER_PROFILES[characterId];
+  const activeMap = MAP_CONFIGS[mapId];
   const roleTalents = Object.values(TALENT_PROFILES).filter((t) => t.role === role);
   const isHost = !onlineRoom || onlineRoom.hostClientId === localClientId;
+  const myRoomMember = onlineRoom?.members.find((m) => m.clientId === localClientId);
+  const myRoomRole = myRoomMember?.role ?? role;
 
   const charIcon = (id: CharacterId) => {
-    if (id === 'perfumer') return <Sparkles className="w-4 h-4 text-purple-300" />;
-    if (id === 'doctor') return <HeartPulse className="w-4 h-4 text-teal-300" />;
-    if (id === 'mercenary') return <Shield className="w-4 h-4 text-lime-300" />;
-    return <Skull className="w-4 h-4 text-rose-400" />;
+    if (id === 'perfumer') return <Sparkles className="w-4 h-4 text-purple-300 shrink-0" />;
+    if (id === 'doctor') return <HeartPulse className="w-4 h-4 text-teal-300 shrink-0" />;
+    if (id === 'mercenary') return <Shield className="w-4 h-4 text-lime-300 shrink-0" />;
+    if (id === 'seer') return <Eye className="w-4 h-4 text-sky-300 shrink-0" />;
+    if (id === 'prospector') return <Compass className="w-4 h-4 text-amber-300 shrink-0" />;
+    if (id === 'ripper') return <Swords className="w-4 h-4 text-rose-300 shrink-0" />;
+    if (id === 'wu_chang') return <Flame className="w-4 h-4 text-indigo-300 shrink-0" />;
+    return <Skull className="w-4 h-4 text-rose-400 shrink-0" />;
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-5 md:p-8 bg-gradient-to-r from-[#0b0b12]/95 via-[#0b0b12]/78 to-[#0b0b12]/40 overflow-y-auto touch-pan-y manor-scroll">
+    <div className="absolute inset-0 z-20 flex flex-col justify-between p-3 sm:p-5 md:p-7 bg-gradient-to-r from-[#0b0b12]/95 via-[#0b0b12]/80 to-[#0b0b12]/45 overflow-y-auto touch-pan-y manor-scroll">
       {/* Top Bar */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
           {/* Custom SVG Gothic Butterfly Crest */}
           <svg
-            width="48"
-            height="48"
+            width="42"
+            height="42"
             viewBox="0 0 64 64"
             fill="none"
             className="shrink-0"
@@ -129,23 +156,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             />
           </svg>
           <div>
-            <p className="text-[11px] uppercase tracking-[0.26em] text-amber-400/85 font-semibold">
-              Nhà Thờ Đỏ · Trang Viên Oletus
+            <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.24em] text-amber-400/85 font-semibold">
+              {activeMap.subtitle} · Trang Viên Oletus
             </p>
-            <h1 className="font-display text-2xl md:text-4xl font-extrabold tracking-wide text-slate-100 leading-tight">
+            <h1 className="font-display text-xl sm:text-2xl md:text-4xl font-extrabold tracking-wide text-slate-100 leading-tight">
               IDENTITY V: HUYẾT NGUYỆT
             </h1>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleMute}
-          className="px-3.5 py-2 rounded-lg bg-[#161625] border border-amber-700/40 text-slate-200 hover:border-amber-500 flex items-center gap-2 text-xs font-semibold cursor-pointer"
-        >
-          {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
-          <span>{muted ? 'Đang Tắt Tiếng' : 'Âm Thanh Bật'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleLandscape}
+            title="Chuyển Ngang/Dọc trên Điện Thoại"
+            className={`px-2.5 py-2 rounded-lg border flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+              landscapeMode
+                ? 'bg-amber-950/60 border-amber-500/70 text-amber-200'
+                : 'bg-[#161625] border-slate-700 text-slate-300'
+            }`}
+          >
+            <Smartphone className="w-4 h-4 rotate-90" />
+            <span className="hidden sm:inline">{landscapeMode ? 'Màn Hình Ngang' : 'Màn Hình Dọc'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="px-3 py-2 rounded-lg bg-[#161625] border border-amber-700/40 text-slate-200 hover:border-amber-500 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
+            <span className="hidden sm:inline">{muted ? 'Đang Tắt Tiếng' : 'Âm Thanh Bật'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Asymmetric Manor Configuration Card */}
@@ -223,6 +266,40 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </div>
 
+          {/* Selectable Map Picker (3 Maps) */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-amber-400" /> Chọn Bản Đồ (3 Map)
+              </span>
+              {onlineRoom && !isHost && (
+                <span className="text-[10px] text-slate-400">Chủ phòng chọn map</span>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {MAP_LIST.map((mid) => {
+                const m = MAP_CONFIGS[mid];
+                const selected = mapId === mid;
+                return (
+                  <button
+                    key={mid}
+                    type="button"
+                    disabled={Boolean(onlineRoom) && !isHost}
+                    onClick={() => onChangeMap(mid)}
+                    className={`p-2 rounded-lg border text-left transition cursor-pointer disabled:opacity-65 ${
+                      selected
+                        ? 'bg-amber-950/55 border-amber-400 text-amber-100'
+                        : 'bg-[#181828] border-slate-700/80 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    <div className="text-xs font-bold truncate">{m.name}</div>
+                    <div className="text-[10px] text-slate-400 truncate mt-0.5">{m.subtitle}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Player Name & Role Switch */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
             <div className="sm:col-span-5">
@@ -264,7 +341,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       : 'bg-[#181828] border-slate-700 text-slate-300'
                   }`}
                 >
-                  <Crosshair className="w-3.5 h-3.5" /> Geisha Thợ Săn
+                  <Crosshair className="w-3.5 h-3.5 shrink-0" /> <span className="whitespace-nowrap">Thợ Săn</span>
                 </button>
               </div>
             </div>
@@ -273,10 +350,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           {/* Character Selector */}
           <div>
             <span className="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
-              {role === 'survivor' ? 'Chọn Người Sinh Tồn (3 Nhân Vật)' : 'Thợ Săn Duy Nhất'}
+              {role === 'survivor'
+                ? `Chọn Người Sinh Tồn (${SURVIVOR_LIST.length} Nhân Vật)`
+                : `Chọn Thợ Săn (${HUNTER_LIST.length} Nhân Vật)`}
             </span>
             {role === 'survivor' ? (
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {SURVIVOR_LIST.map((sid) => {
                   const p = CHARACTER_PROFILES[sid];
                   const selected = characterId === sid;
@@ -285,7 +364,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       key={sid}
                       type="button"
                       onClick={() => onChangeCharacter(sid)}
-                      className={`p-2.5 rounded-lg border text-left transition cursor-pointer ${
+                      className={`p-2 rounded-lg border text-left transition cursor-pointer ${
                         selected
                           ? 'bg-amber-950/45 border-amber-400 text-slate-100'
                           : 'bg-[#181828] border-slate-700/80 text-slate-300 hover:border-slate-500'
@@ -301,16 +380,29 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 })}
               </div>
             ) : (
-              <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/70 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Skull className="w-5 h-5 text-rose-400" />
-                  <div>
-                    <div className="text-sm font-bold text-rose-100">Geisha · Michiko (Hồng Điệp)</div>
-                    <div className="text-xs text-rose-200/75">
-                      Lướt Sát Na xuyên vật cản · Thả Yến Vĩ Điệp · Hồi đòn 2.0s chuẩn
-                    </div>
-                  </div>
-                </div>
+              <div className="grid grid-cols-3 gap-2">
+                {HUNTER_LIST.map((hid) => {
+                  const p = CHARACTER_PROFILES[hid];
+                  const selected = characterId === hid;
+                  return (
+                    <button
+                      key={hid}
+                      type="button"
+                      onClick={() => onChangeCharacter(hid)}
+                      className={`p-2.5 rounded-lg border text-left transition cursor-pointer ${
+                        selected
+                          ? 'bg-rose-950/55 border-rose-400 text-rose-100'
+                          : 'bg-[#181828] border-slate-700/80 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-bold">
+                        {charIcon(hid)}
+                        <span className="truncate">{p.name}</span>
+                      </div>
+                      <div className="text-[11px] text-rose-200/75 mt-0.5 truncate">{p.skillName}</div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -368,20 +460,41 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </button>
                 </div>
               ) : (
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-2">
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-emerald-300 font-bold">
                       Mã Phòng: <span className="font-mono text-amber-300 text-sm tracking-widest">{onlineRoom.code}</span>
                     </span>
-                    <span className="text-slate-400 tabular-nums">
-                      {onlineRoom.members.length} / {onlineRoom.mode === '1v1' ? 2 : 5} người (Bot tự bù ô trống)
+                    <button
+                      type="button"
+                      onClick={() => onSwapRoleInRoom()}
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                        myRoomRole === 'hunter'
+                          ? 'bg-sky-950/80 border-sky-400 text-sky-100 hover:bg-sky-900'
+                          : 'bg-rose-950/80 border-rose-400 text-rose-100 hover:bg-rose-900'
+                      }`}
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>
+                        {myRoomRole === 'hunter' ? 'Đổi Sang Sur (Sinh Tồn)' : 'Đổi Sang Thợ Săn'}
+                      </span>
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Map: <strong className="text-amber-300">{MAP_CONFIGS[onlineRoom.mapId]?.name ?? activeMap.name}</strong></span>
+                    <span className="tabular-nums">
+                      {onlineRoom.members.length} / {onlineRoom.mode === '1v1' ? 2 : 5} người (Bot bù ô trống)
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {onlineRoom.members.map((m) => (
                       <div
                         key={m.clientId}
-                        className="px-2.5 py-1.5 rounded bg-[#181828] border border-slate-700 text-[11px] flex items-center justify-between"
+                        className={`px-2.5 py-1.5 rounded border text-[11px] flex items-center justify-between ${
+                          m.clientId === localClientId
+                            ? 'bg-amber-950/35 border-amber-500/60'
+                            : 'bg-[#181828] border-slate-700'
+                        }`}
                       >
                         <span className="truncate font-semibold text-slate-200">{m.name}</span>
                         <span className={m.role === 'hunter' ? 'text-rose-400 font-bold' : 'text-sky-300'}>
@@ -431,16 +544,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {mode === '1v1' ? (
                 <p>
                   <strong className="text-amber-300">Luật 1v1:</strong> Sur kite đủ{' '}
-                  <strong className="text-slate-100 tabular-nums">240 giây</strong> sẽ thắng! Geisha hạ Sur trước 240s thắng, mỗi đòn chém trúng hồi đòn <strong className="text-rose-300 tabular-nums">2.0s</strong>.
+                  <strong className="text-slate-100 tabular-nums">240 giây</strong> sẽ thắng! Thợ Săn hạ Sur trước 240s thắng, mỗi đòn chém trúng hồi đòn <strong className="text-rose-300 tabular-nums">2.0s</strong>.
                 </p>
               ) : (
                 <p>
-                  <strong className="text-sky-300">Luật 1v4:</strong> Giải mã 5 máy mật mã mở Cổng Thoát. Geisha trói Sur lên Ghế Tên Lửa để loại!
+                  <strong className="text-sky-300">Luật 1v4:</strong> Giải mã 5 máy mật mã mở Cổng Thoát. Thợ Săn trói Sur lên Ghế Tên Lửa để loại!
                 </p>
               )}
               <p className="text-[11px] text-slate-400 pt-1">
-                WASD di chuyển · [E/Space] Đẩy Pallet / Nhảy Cửa Sổ / Phá Ván · [F] Kỹ năng ·{' '}
-                {role === 'hunter' ? '[Chuột Trái/J] Chém · [R] Thả Bướm' : '[Q] Nhìn Mặt Geisha'}
+                WASD di chuyển · [E/Space] Đẩy Pallet / Nhảy Cửa Sổ / Phá Ván · {activeProfile.skillKeyHint} ·{' '}
+                {role === 'hunter' ? '[Chuột Trái/J] Chém' : '[Q] Nhìn Mặt Geisha'}
               </p>
             </div>
           </div>
@@ -460,9 +573,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Bottom Controls Legend */}
-      <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
-        <span>Chướng ngại vật: 8 Cửa Sổ · 14 Ván Pallet (Choáng 2.5s) · Bụi ẩn thân · Đèn Lồng Ma</span>
-        <span>Hỗ trợ Chơi Đơn vs Bot AI & Co-op Online cùng bạn bè</span>
+      <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2 pt-2">
+        <span>3 Bản Đồ · Rương Tiếp Tế (+Kỹ năng / Tốc độ) · Dấu Chân Đỏ · Pallet & Cửa Sổ</span>
+        <span>Hỗ trợ Màn Hình Ngang Điện Thoại · Đấu Bot AI & Bạn Bè Online</span>
       </div>
     </div>
   );

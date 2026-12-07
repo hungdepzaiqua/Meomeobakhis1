@@ -3,15 +3,19 @@ import { MatchHud } from './components/MatchHud';
 import { MatchResultModal } from './components/MatchResultModal';
 import { TitleScreen } from './components/TitleScreen';
 import { idvAudio } from './game/idvAudio';
+import { CHARACTER_PROFILES, HUNTER_LIST, SURVIVOR_LIST } from './game/idvData';
 import { renderIdvWorld } from './game/idvRenderer';
 import type {
   CharacterId,
   GamePhase,
+  HunterId,
+  MapId,
   MatchMode,
   MatchResultSummary,
   OnlineLobbyRoom,
   PlayFormat,
   RoleType,
+  SurvivorId,
   TalentId,
 } from './game/idvTypes';
 import {
@@ -27,18 +31,24 @@ function computeHudSignature(h: HudSnapshot): string {
     .join('|');
   return [
     h.mode,
+    h.mapId,
     Math.floor(h.elapsedSec * 2),
     h.ciphersDone,
     h.localHealth,
     h.localState,
     h.localSkillCharges,
     Math.round(h.localSkillCooldown * 5),
+    Math.round(h.localSecondaryCooldown * 5),
     h.localPerfumeActive ? 1 : 0,
+    h.localOwlActive ? 1 : 0,
     h.localHealingSelf ? Math.round(h.localSelfHealProgress * 20) : -1,
     h.localStareActive ? 1 : 0,
+    h.hunterCharacter,
     Math.round(h.hunterRecoveryTimer * 5),
     Math.round(h.hunterStunTimer * 5),
     h.hunterForm,
+    h.hunterStealthActive ? 1 : 0,
+    h.wuChangForm,
     h.beingStaredAt ? 1 : 0,
     h.promptText ?? '',
     sSig,
@@ -58,11 +68,26 @@ export default function App() {
 
   const [phase, setPhase] = useState<GamePhase>('title');
   const [mode, setMode] = useState<MatchMode>('1v1');
+  const [mapId, setMapId] = useState<MapId>('red_church');
   const [playFormat, setPlayFormat] = useState<PlayFormat>('solo_vs_ai');
   const [role, setRole] = useState<RoleType>('survivor');
   const [characterId, setCharacterId] = useState<CharacterId>('perfumer');
   const [talentId, setTalentId] = useState<TalentId>('broken_windows');
   const [playerName, setPlayerName] = useState<string>('Vera Nair');
+
+  const [landscapeMode, setLandscapeMode] = useState<boolean>(true);
+  const [winSize, setWinSize] = useState<{ w: number; h: number }>(() =>
+    typeof window !== 'undefined'
+      ? { w: window.innerWidth, h: window.innerHeight }
+      : { w: 1280, h: 720 },
+  );
+
+  const isTouchCapable =
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window || navigator.maxTouchPoints > 0 || winSize.w <= 768);
+  const isRotatedPortrait = landscapeMode && winSize.h > winSize.w && isTouchCapable;
+  const isRotatedPortraitRef = useRef<boolean>(isRotatedPortrait);
+  const resizeCanvasRef = useRef<(() => void) | null>(null);
 
   const [muted, setMuted] = useState(false);
   const [bgmEnabled, setBgmEnabled] = useState(true);
@@ -81,28 +106,38 @@ export default function App() {
     onlineRoomRef.current = onlineRoom;
   }, [onlineRoom]);
 
+  useEffect(() => {
+    isRotatedPortraitRef.current = isRotatedPortrait;
+    resizeCanvasRef.current?.();
+  }, [isRotatedPortrait]);
+
   // Keep talent & character aligned when switching Role
   const handleRoleChange = useCallback((nextRole: RoleType) => {
     setRole(nextRole);
+    let resolvedChar: CharacterId = 'perfumer';
     if (nextRole === 'hunter') {
-      setCharacterId('geisha');
+      resolvedChar = HUNTER_LIST.includes(characterId as HunterId) ? characterId : 'geisha';
+      setCharacterId(resolvedChar);
       setTalentId('detention');
-      setPlayerName((prev) => (prev === 'Vera Nair' ? 'Michiko · Geisha' : prev));
+      setPlayerName((prev) => (prev === 'Vera Nair' ? CHARACTER_PROFILES[resolvedChar].name : prev));
     } else {
-      setCharacterId((prev) => (prev === 'geisha' ? 'perfumer' : prev));
+      resolvedChar = SURVIVOR_LIST.includes(characterId as SurvivorId) ? characterId : 'perfumer';
+      setCharacterId(resolvedChar);
       setTalentId('broken_windows');
-      setPlayerName((prev) => (prev === 'Michiko · Geisha' ? 'Vera Nair' : prev));
+      setPlayerName((prev) =>
+        ['Michiko · Geisha', 'Geisha', 'Đồ Tể', 'Vô Thường'].includes(prev) ? 'Vera Nair' : prev,
+      );
     }
     if (wsRef.current?.readyState === WebSocket.OPEN && onlineRoomRef.current) {
       wsRef.current.send(
         JSON.stringify({
           type: 'room:select',
           role: nextRole,
-          characterId: nextRole === 'hunter' ? 'geisha' : 'perfumer',
+          characterId: resolvedChar,
         }),
       );
     }
-  }, []);
+  }, [characterId]);
 
   const handleCharacterChange = useCallback((nextChar: CharacterId) => {
     setCharacterId(nextChar);
@@ -124,9 +159,57 @@ export default function App() {
     }
   }, []);
 
+  const handleMapChange = useCallback((nextMap: MapId) => {
+    setMapId(nextMap);
+    if (wsRef.current?.readyState === WebSocket.OPEN && onlineRoomRef.current) {
+      wsRef.current.send(JSON.stringify({ type: 'room:map', mapId: nextMap }));
+    } else if (phaseRef.current === 'title') {
+      const ambient = new IdvWorldSimulation(
+        {
+          mode: '1v1',
+          mapId: nextMap,
+          localSlot: 1,
+          localRole: 'survivor',
+          localCharacter: 'perfumer',
+          localTalent: 'broken_windows',
+          localName: 'Hương Sư',
+        },
+        true,
+      );
+      const sur = ambient.actors.find((a) => a.role === 'survivor');
+      if (sur) sur.isBot = true;
+      worldRef.current = ambient;
+    }
+  }, []);
+
+  const handleSwapRoleInRoom = useCallback(
+    (targetRole?: RoleType) => {
+      if (wsRef.current?.readyState === WebSocket.OPEN && onlineRoomRef.current) {
+        const nextRole = targetRole ?? (role === 'hunter' ? 'survivor' : 'hunter');
+        const nextChar: CharacterId =
+          nextRole === 'hunter'
+            ? HUNTER_LIST.includes(characterId as HunterId)
+              ? characterId
+              : 'geisha'
+            : SURVIVOR_LIST.includes(characterId as SurvivorId)
+              ? characterId
+              : 'perfumer';
+        wsRef.current.send(
+          JSON.stringify({
+            type: 'room:swap_role',
+            targetRole: nextRole,
+            characterId: nextChar,
+          }),
+        );
+      }
+    },
+    [characterId, role],
+  );
+
   const startLocalWorld = useCallback(
     (params: {
       matchMode: MatchMode;
+      mapId: MapId;
       localSlot: number;
       localRole: RoleType;
       localChar: CharacterId;
@@ -146,6 +229,7 @@ export default function App() {
       const sim = new IdvWorldSimulation(
         {
           mode: params.matchMode,
+          mapId: params.mapId,
           localSlot: params.localSlot,
           localRole: params.localRole,
           localCharacter: params.localChar,
@@ -165,10 +249,11 @@ export default function App() {
   );
 
   // Build ambient background chase world for the Title screen
-  const initAmbientTitleWorld = useCallback(() => {
+  const initAmbientTitleWorld = useCallback((selectedMap: MapId = 'red_church') => {
     const ambient = new IdvWorldSimulation(
       {
         mode: '1v1',
+        mapId: selectedMap,
         localSlot: 1,
         localRole: 'survivor',
         localCharacter: 'perfumer',
@@ -186,16 +271,33 @@ export default function App() {
   useEffect(() => {
     initAmbientTitleWorld();
 
-    // Support ?autostart=1 for instant 1v1 chase playtest
+    // Support ?autostart=1 & optional ?map=moonlit_park&role=hunter&char=ripper for instant playtest
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
+      const mParam = params.get('map');
+      const mId: MapId =
+        mParam === 'arms_factory' || mParam === 'moonlit_park' ? mParam : 'red_church';
+      setMapId(mId);
+      const cParam = params.get('char');
+      const isHunterByChar = cParam ? HUNTER_LIST.includes(cParam as HunterId) : false;
+      const isHunterAuto = params.get('role') === 'hunter' || isHunterByChar;
+      const autoChar: CharacterId = isHunterAuto
+        ? HUNTER_LIST.includes(cParam as HunterId)
+          ? (cParam as HunterId)
+          : 'geisha'
+        : SURVIVOR_LIST.includes(cParam as SurvivorId)
+          ? (cParam as SurvivorId)
+          : 'perfumer';
+      setRole(isHunterAuto ? 'hunter' : 'survivor');
+      setCharacterId(autoChar);
       startLocalWorld({
         matchMode: '1v1',
-        localSlot: 1,
-        localRole: 'survivor',
-        localChar: 'perfumer',
-        localTalent: 'broken_windows',
-        localName: 'Vera Nair',
+        mapId: mId,
+        localSlot: isHunterAuto ? 0 : 1,
+        localRole: isHunterAuto ? 'hunter' : 'survivor',
+        localChar: autoChar,
+        localTalent: isHunterAuto ? 'detention' : 'broken_windows',
+        localName: CHARACTER_PROFILES[autoChar].name,
         isHost: true,
       });
     }
@@ -231,6 +333,13 @@ export default function App() {
             const room = msg.room as OnlineLobbyRoom;
             setOnlineRoom(room);
             setMode(room.mode);
+            if (room.mapId) setMapId(room.mapId);
+            const me = room.members.find((m) => m.clientId === localClientIdRef.current);
+            if (me) {
+              setRole(me.role);
+              setCharacterId(me.characterId);
+              setTalentId(me.role === 'hunter' ? 'detention' : 'broken_windows');
+            }
           } else if (type === 'room:started') {
             const room = msg.room as OnlineLobbyRoom;
             setOnlineRoom(room);
@@ -238,6 +347,7 @@ export default function App() {
             const isHost = room.hostClientId === localClientIdRef.current;
             startLocalWorld({
               matchMode: room.mode,
+              mapId: room.mapId ?? 'red_church',
               localSlot: me ? me.playerSlot : 1,
               localRole: me ? me.role : 'survivor',
               localChar: me ? me.characterId : 'perfumer',
@@ -291,6 +401,7 @@ export default function App() {
           clientId: localClientIdRef.current,
           playerName,
           mode,
+          mapId,
           role,
           characterId,
         }),
@@ -298,7 +409,7 @@ export default function App() {
     } catch {
       setLobbyError('Không thể kết nối phòng online.');
     }
-  }, [characterId, ensureSocket, mode, playerName, role]);
+  }, [characterId, ensureSocket, mapId, mode, playerName, role]);
 
   const handleJoinRoom = useCallback(async () => {
     const code = joinCode.trim().toUpperCase();
@@ -325,6 +436,12 @@ export default function App() {
   }, [characterId, ensureSocket, joinCode, playerName, role]);
 
   const handleStartMatch = useCallback(() => {
+    try {
+      const ori = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+      ori?.lock?.('landscape')?.catch(() => {});
+    } catch {
+      // ignore if browser blocks orientation lock outside fullscreen
+    }
     if (playFormat === 'online' && onlineRoom && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'room:start' }));
       return;
@@ -332,6 +449,7 @@ export default function App() {
     const localSlot = role === 'hunter' ? 0 : 1;
     startLocalWorld({
       matchMode: mode,
+      mapId,
       localSlot,
       localRole: role,
       localChar: characterId,
@@ -339,7 +457,7 @@ export default function App() {
       localName: playerName,
       isHost: true,
     });
-  }, [characterId, mode, onlineRoom, playFormat, playerName, role, startLocalWorld, talentId]);
+  }, [characterId, mapId, mode, onlineRoom, playFormat, playerName, role, startLocalWorld, talentId]);
 
   const dispatchAction = useCallback((action: PlayerActionType) => {
     const sim = worldRef.current;
@@ -428,12 +546,15 @@ export default function App() {
     const isHeadless = Boolean(
       navigator.webdriver || /HeadlessChrome/i.test(navigator.userAgent),
     );
-    let viewW = window.innerWidth;
-    let viewH = window.innerHeight;
+    let viewW = isRotatedPortraitRef.current ? window.innerHeight : window.innerWidth;
+    let viewH = isRotatedPortraitRef.current ? window.innerWidth : window.innerHeight;
 
     const handleResize = () => {
-      viewW = window.innerWidth;
-      viewH = window.innerHeight;
+      const iw = window.innerWidth;
+      const ih = window.innerHeight;
+      setWinSize({ w: iw, h: ih });
+      viewW = isRotatedPortraitRef.current ? ih : iw;
+      viewH = isRotatedPortraitRef.current ? iw : ih;
       const dpr = isHeadless ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.floor(viewW * dpr));
       canvas.height = Math.max(1, Math.floor(viewH * dpr));
@@ -441,6 +562,7 @@ export default function App() {
       canvas.style.height = `${viewH}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
+    resizeCanvasRef.current = handleResize;
     handleResize();
     window.addEventListener('resize', handleResize);
 
@@ -559,24 +681,33 @@ export default function App() {
     idvAudio.setBgmEnabled(next);
   }, [bgmEnabled]);
 
+  const toLocalPointerCoords = (clientX: number, clientY: number) => {
+    if (!isRotatedPortraitRef.current) {
+      return { lx: clientX, ly: clientY, lw: window.innerWidth };
+    }
+    return {
+      lx: clientY,
+      ly: window.innerWidth - clientX,
+      lw: window.innerHeight,
+    };
+  };
+
   const handleCanvasPointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       idvAudio.unlock();
       if (phase !== 'playing') return;
 
-      // Left side of screen or any touch drag starts floating virtual joystick
-      const isLeftZone = e.clientX < window.innerWidth * 0.55;
-      if (e.pointerType !== 'mouse' || isLeftZone) {
-        if (isLeftZone) {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          canvasDragRef.current = {
-            pointerId: e.pointerId,
-            startX: e.clientX,
-            startY: e.clientY,
-          };
-          joystickVecRef.current = { x: 0, y: 0 };
-          return;
-        }
+      const { lx, ly, lw } = toLocalPointerCoords(e.clientX, e.clientY);
+      const isLeftZone = lx < lw * 0.52;
+      if ((e.pointerType !== 'mouse' || isLeftZone) && isLeftZone) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        canvasDragRef.current = {
+          pointerId: e.pointerId,
+          startX: lx,
+          startY: ly,
+        };
+        joystickVecRef.current = { x: 0, y: 0 };
+        return;
       }
 
       if (e.pointerType === 'mouse' && e.button === 0) {
@@ -593,14 +724,15 @@ export default function App() {
   const handleCanvasPointerMove = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = canvasDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
+    const { lx, ly } = toLocalPointerCoords(e.clientX, e.clientY);
+    const dx = lx - drag.startX;
+    const dy = ly - drag.startY;
     const dist = Math.hypot(dx, dy);
-    if (dist < 8) {
+    if (dist < 4) {
       joystickVecRef.current = { x: 0, y: 0 };
       return;
     }
-    const maxDist = 48;
+    const maxDist = 36;
     const norm = Math.min(1, dist / maxDist);
     joystickVecRef.current = {
       x: (dx / dist) * norm,
@@ -615,8 +747,27 @@ export default function App() {
     joystickVecRef.current = { x: 0, y: 0 };
   }, []);
 
+  const toggleLandscapeMode = useCallback(() => {
+    setLandscapeMode((v) => !v);
+  }, []);
+
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#0b0b12] select-none touch-none">
+    <main
+      style={
+        isRotatedPortrait
+          ? {
+              position: 'fixed',
+              top: 0,
+              left: `${winSize.w}px`,
+              width: `${winSize.h}px`,
+              height: `${winSize.w}px`,
+              transformOrigin: '0 0',
+              transform: 'rotate(90deg)',
+            }
+          : undefined
+      }
+      className={`${isRotatedPortrait ? '' : 'relative w-screen h-screen '}overflow-hidden bg-[#0b0b12] select-none touch-none`}
+    >
       <canvas
         ref={canvasRef}
         onPointerDown={handleCanvasPointerDown}
@@ -630,6 +781,8 @@ export default function App() {
         <TitleScreen
           mode={mode}
           onChangeMode={handleModeChange}
+          mapId={mapId}
+          onChangeMap={handleMapChange}
           playFormat={playFormat}
           onChangePlayFormat={setPlayFormat}
           role={role}
@@ -642,6 +795,8 @@ export default function App() {
           onChangePlayerName={setPlayerName}
           muted={muted}
           onToggleMute={handleToggleMute}
+          landscapeMode={landscapeMode}
+          onToggleLandscape={toggleLandscapeMode}
           onlineRoom={onlineRoom}
           localClientId={localClientIdRef.current}
           joinCode={joinCode}
@@ -649,6 +804,7 @@ export default function App() {
           lobbyError={lobbyError}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          onSwapRoleInRoom={handleSwapRoleInRoom}
           onStartMatch={handleStartMatch}
         />
       )}
@@ -658,6 +814,9 @@ export default function App() {
           hud={hud}
           muted={muted}
           bgmEnabled={bgmEnabled}
+          isRotatedPortrait={isRotatedPortrait}
+          landscapeMode={landscapeMode}
+          onToggleLandscape={toggleLandscapeMode}
           onToggleMute={handleToggleMute}
           onToggleBgm={handleToggleBgm}
           onTogglePause={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
@@ -670,11 +829,11 @@ export default function App() {
       )}
 
       {phase === 'paused' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#07070d]/82 p-4">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#07070d]/82 p-4">
           <div className="w-full max-w-sm bg-[#141322] border border-amber-600/45 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
             <h2 className="font-display text-2xl font-bold text-amber-300">Tạm Dừng Trận Đấu</h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              WASD di chuyển · [E/Space] Đẩy Pallet / Nhảy Cửa Sổ · [F] Kỹ năng · [Q] Nhìn Mặt / [R] Bướm · [Click] Chém
+              WASD / Cần điều khiển di chuyển · [E/Space] Đẩy Pallet / Nhảy Cửa Sổ / Mở Rương · [F] Kỹ năng · [Q] Nhìn Mặt / [R] Bướm · [Click] Chém
             </p>
             <div className="flex flex-col gap-2.5 pt-1">
               <button
@@ -688,7 +847,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   idvAudio.stopChaseEngine();
-                  initAmbientTitleWorld();
+                  initAmbientTitleWorld(mapId);
                   setPhase('title');
                 }}
                 className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm cursor-pointer"
@@ -707,7 +866,7 @@ export default function App() {
           onPlayAgain={handleStartMatch}
           onReturnTitle={() => {
             idvAudio.stopChaseEngine();
-            initAmbientTitleWorld();
+            initAmbientTitleWorld(mapId);
             setPhase('title');
           }}
         />

@@ -170,14 +170,29 @@ export function applyHunterHitToSurvivor(
   damageDealt: number;
   triggeredIronWill: boolean;
   wasTerrorShock: boolean;
+  blockedByOwl: boolean;
   hunterRecoverySec: number;
 } {
-  // Strictly 2.0s recovery on any hit!
+  // Strictly 2.0s recovery on any hit for ALL Hunters!
   hunter.attackPhase = 'recovery';
   hunter.attackTimer = HUNTER_HIT_RECOVERY_SEC;
   hunter.attackDidHit = true;
   hunter.hitsLanded += 1;
   hunter.presence = Math.min(1000, hunter.presence + (isTerrorShock ? 500 : 320));
+
+  // Seer's White Owl absorbs 1 hit (including Terror Shock) with 0 HP damage!
+  if (survivor.owlShieldTimer > 0) {
+    survivor.owlShieldTimer = 0;
+    survivor.invulnTimer = 0.85;
+    survivor.hitSpeedBoostTimer = Math.max(survivor.hitSpeedBoostTimer, 0.9);
+    return {
+      damageDealt: 0,
+      triggeredIronWill: false,
+      wasTerrorShock: false,
+      blockedByOwl: true,
+      hunterRecoverySec: HUNTER_HIT_RECOVERY_SEC,
+    };
+  }
 
   const rawDmg = isTerrorShock ? 2 : 1;
   let actualDmg = rawDmg;
@@ -218,6 +233,7 @@ export function applyHunterHitToSurvivor(
     damageDealt: actualDmg,
     triggeredIronWill,
     wasTerrorShock: isTerrorShock,
+    blockedByOwl: false,
     hunterRecoverySec: HUNTER_HIT_RECOVERY_SEC,
   };
 }
@@ -228,6 +244,9 @@ export function evaluateMatchOutcome(
   actors: ActorEntity[],
 ): { finished: boolean; winner: RoleType | null; reason: string } {
   const survivors = actors.filter((a) => a.role === 'survivor');
+  const hunter = actors.find((a) => a.role === 'hunter');
+  const hunterLabel = hunter ? hunter.name : 'Thợ Săn';
+
   if (survivors.length === 0) {
     return { finished: false, winner: null, reason: '' };
   }
@@ -239,14 +258,14 @@ export function evaluateMatchOutcome(
       return {
         finished: true,
         winner: 'hunter',
-        reason: `Geisha đã hạ gục ${sur.name} sau ${Math.floor(elapsedSec)}s truy đuổi!`,
+        reason: `${hunterLabel} đã hạ gục ${sur.name} sau ${Math.floor(elapsedSec)}s truy đuổi!`,
       };
     }
     if (elapsedSec >= KITE_WIN_SECONDS_1V1) {
       return {
         finished: true,
         winner: 'survivor',
-        reason: `${sur.name} đã kite thành công trọn vẹn ${KITE_WIN_SECONDS_1V1} giây! Thợ Săn Geisha thất bại!`,
+        reason: `${sur.name} đã kite thành công trọn vẹn ${KITE_WIN_SECONDS_1V1} giây! ${hunterLabel} thất bại!`,
       };
     }
     return { finished: false, winner: null, reason: '' };
@@ -271,7 +290,7 @@ export function evaluateMatchOutcome(
       return {
         finished: true,
         winner: 'hunter',
-        reason: `Geisha đã loại ${eliminatedCount}/4 Người Sinh Tồn!`,
+        reason: `${hunterLabel} đã loại ${eliminatedCount}/4 Người Sinh Tồn!`,
       };
     }
     // 2v2 tiebreaker leans to Survivor escape effort if >= 2 escaped

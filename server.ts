@@ -9,6 +9,11 @@ const __dirname = path.dirname(__filename);
 
 type MatchMode = '1v1' | '1v4';
 type RoleType = 'survivor' | 'hunter';
+type MapId = 'red_church' | 'arms_factory' | 'moonlit_park';
+
+function isHunterCharacter(id: unknown): boolean {
+  return id === 'geisha' || id === 'ripper' || id === 'wu_chang';
+}
 
 interface RoomMember {
   clientId: string;
@@ -23,6 +28,7 @@ interface OnlineRoom {
   code: string;
   hostClientId: string;
   mode: MatchMode;
+  mapId: MapId;
   started: boolean;
   members: RoomMember[];
   createdAt: number;
@@ -60,6 +66,7 @@ function serializeRoomInfo(room: OnlineRoom) {
     code: room.code,
     hostClientId: room.hostClientId,
     mode: room.mode,
+    mapId: room.mapId,
     started: room.started,
     members: room.members.map((m) => ({
       clientId: m.clientId,
@@ -138,8 +145,18 @@ async function bootstrap() {
         const clientId = String(msg.clientId || `c_${Math.random().toString(36).slice(2, 9)}`);
         const playerName = String(msg.playerName || 'Trang Chủ').slice(0, 18);
         const mode: MatchMode = msg.mode === '1v4' ? '1v4' : '1v1';
+        const rawMap = String(msg.mapId || 'red_church');
+        const mapId: MapId =
+          rawMap === 'arms_factory' || rawMap === 'moonlit_park' ? rawMap : 'red_church';
         const role: RoleType = msg.role === 'hunter' ? 'hunter' : 'survivor';
-        const characterId = role === 'hunter' ? 'geisha' : String(msg.characterId || 'perfumer');
+        const characterId =
+          role === 'hunter'
+            ? isHunterCharacter(msg.characterId)
+              ? String(msg.characterId)
+              : 'geisha'
+            : msg.characterId && !isHunterCharacter(msg.characterId)
+              ? String(msg.characterId)
+              : 'perfumer';
         const playerSlot = role === 'hunter' ? 0 : 1;
 
         const code = generateRoomCode();
@@ -147,6 +164,7 @@ async function bootstrap() {
           code,
           hostClientId: clientId,
           mode,
+          mapId,
           started: false,
           members: [
             {
@@ -201,8 +219,10 @@ async function bootstrap() {
         const playerName = String(msg.playerName || `Khách ${room.members.length + 1}`).slice(0, 18);
         const characterId =
           assigned.role === 'hunter'
-            ? 'geisha'
-            : msg.characterId && msg.characterId !== 'geisha'
+            ? isHunterCharacter(msg.characterId)
+              ? String(msg.characterId)
+              : 'geisha'
+            : msg.characterId && !isHunterCharacter(msg.characterId)
               ? String(msg.characterId)
               : 'doctor';
 
@@ -240,6 +260,75 @@ async function bootstrap() {
           type: 'room:update',
           room: serializeRoomInfo(room),
         });
+      } else if (type === 'room:map' && room.hostClientId === currentClientId) {
+        const rawMap = String(msg.mapId || 'red_church');
+        room.mapId =
+          rawMap === 'arms_factory' || rawMap === 'moonlit_park' ? rawMap : 'red_church';
+        broadcastRoom(room, {
+          type: 'room:update',
+          room: serializeRoomInfo(room),
+        });
+      } else if (type === 'room:swap_role') {
+        const member = room.members.find((m) => m.clientId === currentClientId);
+        if (!member) return;
+        const targetRole: RoleType =
+          msg.targetRole === 'hunter' || msg.targetRole === 'survivor'
+            ? msg.targetRole
+            : member.role === 'hunter'
+              ? 'survivor'
+              : 'hunter';
+
+        if (targetRole === 'hunter' && member.role !== 'hunter') {
+          const prevHunter = room.members.find(
+            (m) => m.clientId !== currentClientId && m.role === 'hunter',
+          );
+          const prevMemberSlot = member.playerSlot >= 1 ? member.playerSlot : 1;
+          if (prevHunter) {
+            prevHunter.role = 'survivor';
+            prevHunter.playerSlot = prevMemberSlot;
+            prevHunter.characterId = 'perfumer';
+          }
+          member.role = 'hunter';
+          member.playerSlot = 0;
+          member.characterId = isHunterCharacter(msg.characterId) ? String(msg.characterId) : 'geisha';
+        } else if (targetRole === 'survivor' && member.role !== 'survivor') {
+          const maxSur = room.mode === '1v1' ? 1 : 4;
+          const otherSlots = new Set(
+            room.members.filter((m) => m.clientId !== currentClientId).map((m) => m.playerSlot),
+          );
+          let freeSlot = -1;
+          for (let s = 1; s <= maxSur; s++) {
+            if (!otherSlots.has(s)) {
+              freeSlot = s;
+              break;
+            }
+          }
+          const wantedSurChar =
+            msg.characterId && !isHunterCharacter(msg.characterId) ? String(msg.characterId) : 'perfumer';
+          if (freeSlot !== -1) {
+            member.role = 'survivor';
+            member.playerSlot = freeSlot;
+            member.characterId = wantedSurChar;
+          } else {
+            // Swap with an existing survivor (e.g. in 1v1 or full lobby)
+            const otherSur = room.members.find(
+              (m) => m.clientId !== currentClientId && m.role === 'survivor',
+            );
+            if (otherSur) {
+              const targetSlot = otherSur.playerSlot;
+              otherSur.role = 'hunter';
+              otherSur.playerSlot = 0;
+              otherSur.characterId = 'geisha';
+              member.role = 'survivor';
+              member.playerSlot = targetSlot;
+              member.characterId = wantedSurChar;
+            }
+          }
+        }
+        broadcastRoom(room, {
+          type: 'room:update',
+          room: serializeRoomInfo(room),
+        });
       } else if (type === 'room:select') {
         const member = room.members.find((m) => m.clientId === currentClientId);
         if (!member) return;
@@ -250,12 +339,19 @@ async function bootstrap() {
           );
           if (desiredRole === 'hunter') {
             if (otherSlots.has(0)) {
-              sendJson(ws, { type: 'room:error', message: 'Đã có người chọn Geisha Thợ Săn!' });
-              return;
+              const prevHunter = room.members.find(
+                (m) => m.clientId !== currentClientId && m.role === 'hunter',
+              );
+              const myOldSlot = member.playerSlot >= 1 ? member.playerSlot : 1;
+              if (prevHunter) {
+                prevHunter.role = 'survivor';
+                prevHunter.playerSlot = myOldSlot;
+                prevHunter.characterId = 'perfumer';
+              }
             }
             member.role = 'hunter';
             member.playerSlot = 0;
-            member.characterId = 'geisha';
+            member.characterId = isHunterCharacter(msg.characterId) ? String(msg.characterId) : 'geisha';
           } else {
             const maxSur = room.mode === '1v1' ? 1 : 4;
             let free = -1;
@@ -265,18 +361,39 @@ async function bootstrap() {
                 break;
               }
             }
+            const wantedSurChar =
+              msg.characterId && !isHunterCharacter(msg.characterId) ? String(msg.characterId) : 'perfumer';
             if (free === -1) {
-              sendJson(ws, { type: 'room:error', message: 'Đã đủ vị trí Người Sinh Tồn!' });
-              return;
+              const otherSur = room.members.find(
+                (m) => m.clientId !== currentClientId && m.role === 'survivor',
+              );
+              if (otherSur) {
+                const targetSlot = otherSur.playerSlot;
+                otherSur.role = 'hunter';
+                otherSur.playerSlot = 0;
+                otherSur.characterId = 'geisha';
+                member.role = 'survivor';
+                member.playerSlot = targetSlot;
+                member.characterId = wantedSurChar;
+              } else {
+                sendJson(ws, { type: 'room:error', message: 'Đã đủ vị trí Người Sinh Tồn!' });
+                return;
+              }
+            } else {
+              member.role = 'survivor';
+              member.playerSlot = free;
+              member.characterId = wantedSurChar;
             }
-            member.role = 'survivor';
-            member.playerSlot = free;
-            member.characterId =
-              msg.characterId && msg.characterId !== 'geisha' ? String(msg.characterId) : 'perfumer';
           }
         } else if (msg.characterId) {
           member.characterId =
-            member.role === 'hunter' ? 'geisha' : String(msg.characterId || 'perfumer');
+            member.role === 'hunter'
+              ? isHunterCharacter(msg.characterId)
+                ? String(msg.characterId)
+                : 'geisha'
+              : !isHunterCharacter(msg.characterId)
+                ? String(msg.characterId)
+                : 'perfumer';
         }
         if (msg.playerName) {
           member.name = String(msg.playerName).slice(0, 18);

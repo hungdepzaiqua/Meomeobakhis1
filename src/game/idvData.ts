@@ -3,15 +3,52 @@ import type {
   CipherMachine,
   DungeonHatch,
   ExitGate,
+  HunterId,
   LanternLight,
+  MapId,
   ObstacleRect,
   PalletObject,
   RocketChair,
   RoleType,
+  SupplyChest,
   SurvivorId,
   TalentId,
   WindowVault,
 } from './idvTypes';
+
+export interface MapMeta {
+  id: MapId;
+  name: string;
+  subtitle: string;
+  description: string;
+  accent: string;
+}
+
+export const MAP_CONFIGS: Record<MapId, MapMeta> = {
+  red_church: {
+    id: 'red_church',
+    name: 'Nhà Thờ Đỏ',
+    subtitle: 'Red Church · Oletus',
+    description: 'Thánh đường cổ điển, 4 cửa sổ trung tâm & 14 ván pallet cân bằng.',
+    accent: '#9f1239',
+  },
+  arms_factory: {
+    id: 'arms_factory',
+    name: 'Xưởng Quân Giới',
+    subtitle: 'Arms Factory · KCN',
+    description: 'Nhà xưởng sắt thép rộng lớn nhiều thùng gỗ, vòng lặp dài và 4 rương tiếp tế.',
+    accent: '#b45309',
+  },
+  moonlit_park: {
+    id: 'moonlit_park',
+    name: 'Công Viên Ánh Trăng',
+    subtitle: 'Moonlit River Park',
+    description: 'Sông trăng chia đôi 2 bờ, 2 cây cầu gỗ, rạp xiếc ma & vòng chạy dài.',
+    accent: '#4338ca',
+  },
+};
+
+export const MAP_LIST: MapId[] = ['red_church', 'arms_factory', 'moonlit_park'];
 
 export const MAP_WIDTH = 2600;
 export const MAP_HEIGHT = 1800;
@@ -76,10 +113,38 @@ export const CHARACTER_PROFILES: Record<CharacterId, CharacterProfile> = {
     skillName: 'Đệm Khuỷu Tay',
     skillKeyHint: '[F] Lướt Đệm',
     skillSummary:
-      'Bật lướt tốc độ cao 3 lần để cắt đuôi Geisha qua các khúc cua dài!',
+      'Bật lướt tốc độ cao 3 lần để cắt đuôi Thợ Săn qua các khúc cua dài!',
     passiveText: 'Kiên Cường: Khi trúng đòn, trì hoãn gục thêm 5.5 giây để kịp chạy xa hoặc cứu đồng đội.',
     primaryColor: '#3F6212',
     accentColor: '#D9F99D',
+    charges: 3,
+  },
+  seer: {
+    id: 'seer',
+    role: 'survivor',
+    name: 'Tiên Tri',
+    title: 'Eli Clark',
+    skillName: 'Cú Bảo Vệ',
+    skillKeyHint: '[F] Gọi Cú Khiên',
+    skillSummary:
+      'Triệu hồi Cú Trắng bảo hộ 4 giây (2 lượt), chặn hoàn toàn 1 đòn đánh thường, Sương Đao hoặc Terror Shock!',
+    passiveText: 'Mắt Thần: Khi nhìn mặt Thợ Săn [Q], tốc chạy hầu như không bị giảm.',
+    primaryColor: '#1E3A8A',
+    accentColor: '#BFDBFE',
+    charges: 2,
+  },
+  prospector: {
+    id: 'prospector',
+    role: 'survivor',
+    name: 'Thợ Mỏ',
+    title: 'Norton Campbell',
+    skillName: 'Nam Châm Đẩy',
+    skillKeyHint: '[F] Xung Từ Trường',
+    skillSummary:
+      'Phóng xung từ trường (3 lượt) đẩy văng Thợ Săn ra xa và làm choáng 1.8s nếu ở cự ly gần hoặc va vào tường, kèm tăng tốc!',
+    passiveText: 'Chuyên Gia Địa Chất: Tốc độ giải mã máy mật mã nhanh hơn 15%.',
+    primaryColor: '#92400E',
+    accentColor: '#FDE68A',
     charges: 3,
   },
   geisha: {
@@ -96,9 +161,38 @@ export const CHARACTER_PROFILES: Record<CharacterId, CharacterProfile> = {
     accentColor: '#FCA5A5',
     charges: -1,
   },
+  ripper: {
+    id: 'ripper',
+    role: 'hunter',
+    name: 'Đồ Tể',
+    title: 'Jack · The Ripper',
+    skillName: 'Sương Đao & Ẩn Thân',
+    skillKeyHint: '[F] Phóng Sương Đao · [R] Sương Mù',
+    skillSummary:
+      'Phóng luồng kiếm khí Sương Đao xuyên tường gây 1 sát thương từ xa! Dùng [R] ẩn thân trong sương mù tăng +16% tốc chạy.',
+    passiveText: 'Hồi đòn đúng 2.0s chuẩn mực. Sương Đao giúp truy sát qua các vòng tường cao.',
+    primaryColor: '#1E293B',
+    accentColor: '#F43F5E',
+    charges: -1,
+  },
+  wu_chang: {
+    id: 'wu_chang',
+    role: 'hunter',
+    name: 'Vô Thường',
+    title: 'Hắc Bạch Vô Thường',
+    skillName: 'Triệu Hồn Dù & Chuông Hồn',
+    skillKeyHint: '[F] Truyền Tống Dù · [R] Chuông Đoạt Hồn',
+    skillSummary:
+      'Ném Dù Hồn dịch chuyển tức thời xuyên địa hình & luân chuyển Bạch (nhanh, tầm xa) / Hắc (gây choáng chậm). [R] Rung chuông làm chậm diện rộng!',
+    passiveText: 'Hồi đòn đúng 2.0s. Rung chuông áp chế tốc độ chạy của Người Sinh Tồn cực mạnh.',
+    primaryColor: '#312E81',
+    accentColor: '#E2E8F0',
+    charges: -1,
+  },
 };
 
-export const SURVIVOR_LIST: SurvivorId[] = ['perfumer', 'doctor', 'mercenary'];
+export const SURVIVOR_LIST: SurvivorId[] = ['perfumer', 'doctor', 'mercenary', 'seer', 'prospector'];
+export const HUNTER_LIST: HunterId[] = ['geisha', 'ripper', 'wu_chang'];
 
 export const TALENT_PROFILES: Record<
   TalentId,
@@ -131,10 +225,12 @@ export const TALENT_PROFILES: Record<
 };
 
 export interface ManorMapLayout {
+  mapId: MapId;
   obstacles: ObstacleRect[];
   windows: WindowVault[];
   pallets: PalletObject[];
   ciphers: CipherMachine[];
+  chests: SupplyChest[];
   exitGates: ExitGate[];
   chairs: RocketChair[];
   hatch: DungeonHatch;
@@ -143,15 +239,75 @@ export interface ManorMapLayout {
   survivorSpawns: Array<{ x: number; y: number }>;
 }
 
-export function createManorMapLayout(): ManorMapLayout {
-  const obstacles: ObstacleRect[] = [
-    // Outer Boundary Walls (top/bottom have Exit Gate openings x: 1210..1390)
+export function createManorMapLayout(mapId: MapId = 'red_church'): ManorMapLayout {
+  if (mapId === 'arms_factory') {
+    return createArmsFactoryLayout();
+  }
+  if (mapId === 'moonlit_park') {
+    return createMoonlitParkLayout();
+  }
+  return createRedChurchLayout();
+}
+
+function createBaseOuterWalls(): ObstacleRect[] {
+  return [
     { id: 'bound_top_l', x: 0, y: 0, w: 1210, h: 48, kind: 'wall', blocksMovement: true, blocksSight: true },
     { id: 'bound_top_r', x: 1390, y: 0, w: 1210, h: 48, kind: 'wall', blocksMovement: true, blocksSight: true },
     { id: 'bound_bot_l', x: 0, y: 1752, w: 1210, h: 48, kind: 'wall', blocksMovement: true, blocksSight: true },
     { id: 'bound_bot_r', x: 1390, y: 1752, w: 1210, h: 48, kind: 'wall', blocksMovement: true, blocksSight: true },
     { id: 'bound_left', x: 0, y: 48, w: 48, h: 1704, kind: 'wall', blocksMovement: true, blocksSight: true },
     { id: 'bound_right', x: 2552, y: 48, w: 48, h: 1704, kind: 'wall', blocksMovement: true, blocksSight: true },
+  ];
+}
+
+function createSharedEndgameObjects() {
+  const exitGates: ExitGate[] = [
+    {
+      id: 'gate_north',
+      label: 'Cổng Bắc',
+      x: 1210,
+      y: 0,
+      w: 180,
+      h: 48,
+      switchX: 1190,
+      switchY: 64,
+      powered: false,
+      progress: 0,
+      open: false,
+    },
+    {
+      id: 'gate_south',
+      label: 'Cổng Nam',
+      x: 1210,
+      y: 1752,
+      w: 180,
+      h: 48,
+      switchX: 1410,
+      switchY: 1736,
+      powered: false,
+      progress: 0,
+      open: false,
+    },
+  ];
+  const chairs: RocketChair[] = [
+    { id: 'chair_1', x: 1120, y: 920, occupiedBy: null, countdown: 45, maxCountdown: 45 },
+    { id: 'chair_2', x: 600, y: 580, occupiedBy: null, countdown: 45, maxCountdown: 45 },
+    { id: 'chair_3', x: 2020, y: 610, occupiedBy: null, countdown: 45, maxCountdown: 45 },
+    { id: 'chair_4', x: 660, y: 1190, occupiedBy: null, countdown: 45, maxCountdown: 45 },
+    { id: 'chair_5', x: 1960, y: 1120, occupiedBy: null, countdown: 45, maxCountdown: 45 },
+  ];
+  const chests: SupplyChest[] = [
+    { id: 'chest_1', x: 1080, y: 740, opened: false, rewardLabel: '+1 Kỹ Năng' },
+    { id: 'chest_2', x: 420, y: 580, opened: false, rewardLabel: 'Tăng Tốc 3s' },
+    { id: 'chest_3', x: 2140, y: 560, opened: false, rewardLabel: '+1 Kỹ Năng' },
+    { id: 'chest_4', x: 1490, y: 1260, opened: false, rewardLabel: 'Hồi Phục Nhanh' },
+  ];
+  return { exitGates, chairs, chests };
+}
+
+function createRedChurchLayout(): ManorMapLayout {
+  const obstacles: ObstacleRect[] = [
+    ...createBaseOuterWalls(),
 
     // === ZONE 1: CENTRAL RED CHURCH RUINS (x: 1000..1600, y: 660..1140) ===
     // North Chapel wall with Center Window Vault (x: 1256..1344)
@@ -299,43 +455,7 @@ export function createManorMapLayout(): ManorMapLayout {
     { id: 'cip_7', x: 1300, y: 1580, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
   ];
 
-  const exitGates: ExitGate[] = [
-    {
-      id: 'gate_north',
-      label: 'Cổng Bắc',
-      x: 1210,
-      y: 0,
-      w: 180,
-      h: 48,
-      switchX: 1190,
-      switchY: 64,
-      powered: false,
-      progress: 0,
-      open: false,
-    },
-    {
-      id: 'gate_south',
-      label: 'Cổng Nam',
-      x: 1210,
-      y: 1752,
-      w: 180,
-      h: 48,
-      switchX: 1410,
-      switchY: 1736,
-      powered: false,
-      progress: 0,
-      open: false,
-    },
-  ];
-
-  const chairs: RocketChair[] = [
-    { id: 'chair_1', x: 1120, y: 920, occupiedBy: null, countdown: 45, maxCountdown: 45 },
-    { id: 'chair_2', x: 600, y: 580, occupiedBy: null, countdown: 45, maxCountdown: 45 },
-    { id: 'chair_3', x: 2020, y: 610, occupiedBy: null, countdown: 45, maxCountdown: 45 },
-    { id: 'chair_4', x: 660, y: 1190, occupiedBy: null, countdown: 45, maxCountdown: 45 },
-    { id: 'chair_5', x: 1960, y: 1120, occupiedBy: null, countdown: 45, maxCountdown: 45 },
-  ];
-
+  const { exitGates, chairs, chests } = createSharedEndgameObjects();
   const hatch: DungeonHatch = { x: 1490, y: 800, open: false };
 
   const lanterns: LanternLight[] = [
@@ -352,10 +472,12 @@ export function createManorMapLayout(): ManorMapLayout {
   ];
 
   return {
+    mapId: 'red_church',
     obstacles,
     windows,
     pallets,
     ciphers,
+    chests,
     exitGates,
     chairs,
     hatch,
@@ -369,3 +491,225 @@ export function createManorMapLayout(): ManorMapLayout {
     ],
   };
 }
+
+function createArmsFactoryLayout(): ManorMapLayout {
+  const obstacles: ObstacleRect[] = [
+    ...createBaseOuterWalls(),
+    // Central Giant Steel Foundry Warehouse (x: 920..1680, y: 640..1160)
+    { id: 'af_n_l', x: 920, y: 640, w: 336, h: 36, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_n_r', x: 1344, y: 640, w: 336, h: 36, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_s_l', x: 920, y: 1124, w: 336, h: 36, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_s_r', x: 1344, y: 1124, w: 336, h: 36, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_w_t', x: 920, y: 676, w: 36, h: 170, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_w_b', x: 920, y: 954, w: 36, h: 170, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_e_t', x: 1644, y: 676, w: 36, h: 170, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_e_b', x: 1644, y: 954, w: 36, h: 170, kind: 'wall', blocksMovement: true, blocksSight: true },
+    // Interior Warehouse machinery crates (good for tight jukes)
+    { id: 'af_m1', x: 1100, y: 790, w: 120, h: 64, kind: 'crate', blocksMovement: true, blocksSight: false },
+    { id: 'af_m2', x: 1380, y: 940, w: 120, h: 64, kind: 'crate', blocksMovement: true, blocksSight: false },
+    { id: 'af_pil', x: 1270, y: 865, w: 60, h: 70, kind: 'pillar', blocksMovement: true, blocksSight: true },
+
+    // NW Munitions Yard (long kiting walls + crates)
+    { id: 'af_nw1', x: 260, y: 260, w: 280, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'af_nw2', x: 260, y: 292, w: 32, h: 210, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'af_nw_w1', x: 540, y: 380, w: 32, h: 120, kind: 'pillar', blocksMovement: true, blocksSight: true },
+    { id: 'af_nw_w2', x: 540, y: 588, w: 32, h: 110, kind: 'pillar', blocksMovement: true, blocksSight: true },
+    { id: 'af_nw_c', x: 690, y: 260, w: 130, h: 54, kind: 'crate', blocksMovement: true, blocksSight: false },
+
+    // NE Container Maze
+    { id: 'af_ne1', x: 1850, y: 240, w: 180, h: 48, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'af_ne2', x: 2118, y: 240, w: 180, h: 48, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'af_ne3', x: 1850, y: 420, w: 170, h: 48, kind: 'crate', blocksMovement: true, blocksSight: false },
+    { id: 'af_ne4', x: 2100, y: 420, w: 170, h: 48, kind: 'crate', blocksMovement: true, blocksSight: false },
+    { id: 'af_ne_b', x: 1940, y: 540, w: 100, h: 70, kind: 'bush', blocksMovement: false, blocksSight: true },
+
+    // SW Fuel Tanks & Looping Corridors
+    { id: 'af_sw1', x: 280, y: 1200, w: 160, h: 90, kind: 'pillar', blocksMovement: true, blocksSight: true },
+    { id: 'af_sw2', x: 530, y: 1210, w: 220, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'af_sw3', x: 280, y: 1450, w: 160, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'af_sw4', x: 528, y: 1450, w: 220, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+
+    // SE Armory Bunker
+    { id: 'af_se1', x: 1860, y: 1210, w: 190, h: 36, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_se2', x: 2138, y: 1210, w: 190, h: 36, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_se3', x: 1860, y: 1460, w: 468, h: 36, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'af_se_c', x: 2020, y: 1320, w: 130, h: 55, kind: 'crate', blocksMovement: true, blocksSight: false },
+
+    // Mid lane cover
+    { id: 'af_mid_n', x: 1120, y: 280, w: 130, h: 40, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'af_mid_n2', x: 1350, y: 280, w: 130, h: 40, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'af_mid_s', x: 1120, y: 1470, w: 130, h: 40, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'af_mid_s2', x: 1350, y: 1470, w: 130, h: 40, kind: 'crate', blocksMovement: true, blocksSight: true },
+  ];
+
+  const windows: WindowVault[] = [
+    { id: 'win_af_n', x: 1256, y: 640, w: 88, h: 36, orientation: 'h' },
+    { id: 'win_af_s', x: 1256, y: 1124, w: 88, h: 36, orientation: 'h' },
+    { id: 'win_af_nw', x: 540, y: 500, w: 32, h: 88, orientation: 'v' },
+    { id: 'win_af_ne', x: 2030, y: 240, w: 88, h: 48, orientation: 'h' },
+    { id: 'win_af_sw', x: 440, y: 1450, w: 88, h: 32, orientation: 'h' },
+    { id: 'win_af_se', x: 2050, y: 1210, w: 88, h: 36, orientation: 'h' },
+  ];
+
+  const pallets: PalletObject[] = [
+    { id: 'pal_af_w', x: 920, y: 846, w: 36, h: 108, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_e', x: 1644, y: 846, w: 36, h: 108, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_nw', x: 460, y: 310, w: 80, h: 34, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_ne', x: 2020, y: 420, w: 80, h: 48, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_sw', x: 440, y: 1210, w: 90, h: 34, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_se', x: 1940, y: 1320, w: 80, h: 45, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_mn', x: 1250, y: 280, w: 100, h: 40, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_ms', x: 1250, y: 1470, w: 100, h: 40, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_f1', x: 760, y: 860, w: 34, h: 80, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_af_f2', x: 1790, y: 860, w: 34, h: 80, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+  ];
+
+  const ciphers: CipherMachine[] = [
+    { id: 'cip_1', x: 400, y: 390, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_2', x: 1300, y: 980, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_3', x: 2150, y: 340, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_4', x: 420, y: 1120, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_5', x: 2160, y: 1380, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_6', x: 1300, y: 170, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_7', x: 1300, y: 1610, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+  ];
+
+  const { exitGates, chairs, chests } = createSharedEndgameObjects();
+  const lanterns: LanternLight[] = [
+    { x: 1300, y: 740, radius: 190 },
+    { x: 1300, y: 1040, radius: 190 },
+    { x: 420, y: 400, radius: 180 },
+    { x: 2050, y: 360, radius: 180 },
+    { x: 420, y: 1340, radius: 180 },
+    { x: 2060, y: 1340, radius: 180 },
+  ];
+
+  return {
+    mapId: 'arms_factory',
+    obstacles,
+    windows,
+    pallets,
+    ciphers,
+    chests,
+    exitGates,
+    chairs,
+    hatch: { x: 1480, y: 770, open: false },
+    lanterns,
+    hunterSpawn: { x: 1300, y: 510 },
+    survivorSpawns: [
+      { x: 1300, y: 1300 },
+      { x: 450, y: 620 },
+      { x: 2150, y: 620 },
+      { x: 460, y: 1550 },
+    ],
+  };
+}
+
+function createMoonlitParkLayout(): ManorMapLayout {
+  const obstacles: ObstacleRect[] = [
+    ...createBaseOuterWalls(),
+    // Moonlit River running horizontally across center-ish (y: 840..960), with North & South Side Bridges + Center Bridge!
+    // Left Bank - Bridge 1 gap (x: 420..620) - Center Carnival Bridge gap (x: 1180..1420) - Bridge 3 gap (x: 1980..2180)
+    { id: 'mp_riv_1', x: 48, y: 845, w: 372, h: 110, kind: 'water', blocksMovement: true, blocksSight: false },
+    { id: 'mp_riv_2', x: 620, y: 845, w: 560, h: 110, kind: 'water', blocksMovement: true, blocksSight: false },
+    { id: 'mp_riv_3', x: 1420, y: 845, w: 560, h: 110, kind: 'water', blocksMovement: true, blocksSight: false },
+    { id: 'mp_riv_4', x: 2180, y: 845, w: 372, h: 110, kind: 'water', blocksMovement: true, blocksSight: false },
+
+    // North Bank Two-Story Circus Tent Ruins (x: 1020..1580, y: 360..660)
+    { id: 'mp_nt_t1', x: 1020, y: 360, w: 236, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_nt_t2', x: 1344, y: 360, w: 236, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_nt_b1', x: 1020, y: 628, w: 236, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_nt_b2', x: 1344, y: 628, w: 236, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_nt_l', x: 1020, y: 392, w: 32, h: 110, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_nt_r', x: 1548, y: 500, w: 32, h: 128, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_nt_mid', x: 1230, y: 470, w: 140, h: 52, kind: 'pillar', blocksMovement: true, blocksSight: true },
+
+    // South Bank Merry-Go-Round Plaza (x: 1020..1580, y: 1140..1460)
+    { id: 'mp_st_t1', x: 1020, y: 1140, w: 236, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_st_t2', x: 1344, y: 1140, w: 236, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_st_b', x: 1020, y: 1430, w: 560, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_st_c', x: 1235, y: 1265, w: 130, h: 68, kind: 'pillar', blocksMovement: true, blocksSight: true },
+
+    // Quadrants Fairground Booths & Bushes
+    { id: 'mp_nw1', x: 260, y: 280, w: 180, h: 42, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'mp_nw2', x: 540, y: 460, w: 180, h: 42, kind: 'crate', blocksMovement: true, blocksSight: false },
+    { id: 'mp_nw_b', x: 300, y: 520, w: 100, h: 72, kind: 'bush', blocksMovement: false, blocksSight: true },
+
+    { id: 'mp_ne1', x: 1880, y: 300, w: 170, h: 40, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'mp_ne2', x: 2138, y: 300, w: 170, h: 40, kind: 'crate', blocksMovement: true, blocksSight: true },
+    { id: 'mp_ne_b', x: 1960, y: 540, w: 110, h: 72, kind: 'bush', blocksMovement: false, blocksSight: true },
+
+    { id: 'mp_sw1', x: 260, y: 1200, w: 200, h: 36, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_sw2', x: 548, y: 1200, w: 200, h: 36, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_sw3', x: 350, y: 1440, w: 180, h: 44, kind: 'crate', blocksMovement: true, blocksSight: false },
+
+    { id: 'mp_se1', x: 1860, y: 1200, w: 200, h: 36, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_se2', x: 2148, y: 1200, w: 200, h: 36, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'mp_se_b', x: 1980, y: 1360, w: 110, h: 72, kind: 'bush', blocksMovement: false, blocksSight: true },
+  ];
+
+  const windows: WindowVault[] = [
+    { id: 'win_mp_n1', x: 1256, y: 360, w: 88, h: 32, orientation: 'h' },
+    { id: 'win_mp_n2', x: 1256, y: 628, w: 88, h: 32, orientation: 'h' },
+    { id: 'win_mp_s1', x: 1256, y: 1140, w: 88, h: 32, orientation: 'h' },
+    { id: 'win_mp_ne', x: 2050, y: 300, w: 88, h: 40, orientation: 'h' },
+    { id: 'win_mp_sw', x: 460, y: 1200, w: 88, h: 36, orientation: 'h' },
+    { id: 'win_mp_se', x: 2060, y: 1200, w: 88, h: 36, orientation: 'h' },
+  ];
+
+  const pallets: PalletObject[] = [
+    // Bridge bottleneck pallets!
+    { id: 'pal_mp_bw', x: 480, y: 845, w: 80, h: 34, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_mp_bc', x: 1260, y: 845, w: 80, h: 34, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_mp_be', x: 2040, y: 845, w: 80, h: 34, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    // Tent & plaza pallets
+    { id: 'pal_mp_nw', x: 440, y: 310, w: 90, h: 36, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_mp_ne', x: 2050, y: 420, w: 80, h: 36, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_mp_sw', x: 400, y: 1320, w: 34, h: 90, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_mp_se', x: 2050, y: 1320, w: 80, h: 34, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_mp_t1', x: 1020, y: 502, w: 32, h: 80, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_mp_t2', x: 1548, y: 420, w: 32, h: 80, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+  ];
+
+  const ciphers: CipherMachine[] = [
+    { id: 'cip_1', x: 370, y: 390, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_2', x: 1300, y: 560, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_3', x: 2150, y: 390, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_4', x: 420, y: 1120, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_5', x: 2150, y: 1380, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_6', x: 1300, y: 190, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_7', x: 1300, y: 1610, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+  ];
+
+  const { exitGates, chairs, chests } = createSharedEndgameObjects();
+  const lanterns: LanternLight[] = [
+    { x: 520, y: 830, radius: 190 },
+    { x: 1300, y: 830, radius: 210 },
+    { x: 2080, y: 830, radius: 190 },
+    { x: 1300, y: 490, radius: 190 },
+    { x: 1300, y: 1300, radius: 190 },
+    { x: 420, y: 420, radius: 170 },
+    { x: 2060, y: 420, radius: 170 },
+  ];
+
+  return {
+    mapId: 'moonlit_park',
+    obstacles,
+    windows,
+    pallets,
+    ciphers,
+    chests,
+    exitGates,
+    chairs,
+    hatch: { x: 1480, y: 1030, open: false },
+    lanterns,
+    hunterSpawn: { x: 1300, y: 575 },
+    survivorSpawns: [
+      { x: 1300, y: 1210 },
+      { x: 460, y: 620 },
+      { x: 2150, y: 620 },
+      { x: 460, y: 1520 },
+    ],
+  };
+}
+
