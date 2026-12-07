@@ -2,7 +2,7 @@ export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type MatchMode = '1v1' | '1v4';
 
-export type MapId = 'red_church' | 'arms_factory' | 'moonlit_park';
+export type MapId = 'red_church' | 'arms_factory' | 'moonlit_park' | 'sacred_hospital';
 
 export type PlayFormat = 'solo_vs_ai' | 'online';
 

@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 
 type MatchMode = '1v1' | '1v4';
 type RoleType = 'survivor' | 'hunter';
-type MapId = 'red_church' | 'arms_factory' | 'moonlit_park';
+type MapId = 'red_church' | 'arms_factory' | 'moonlit_park' | 'sacred_hospital';
 
 function isHunterCharacter(id: unknown): boolean {
   return id === 'geisha' || id === 'ripper' || id === 'wu_chang';
@@ -147,7 +147,9 @@ async function bootstrap() {
         const mode: MatchMode = msg.mode === '1v4' ? '1v4' : '1v1';
         const rawMap = String(msg.mapId || 'red_church');
         const mapId: MapId =
-          rawMap === 'arms_factory' || rawMap === 'moonlit_park' ? rawMap : 'red_church';
+          rawMap === 'arms_factory' || rawMap === 'moonlit_park' || rawMap === 'sacred_hospital'
+            ? rawMap
+            : 'red_church';
         const role: RoleType = msg.role === 'hunter' ? 'hunter' : 'survivor';
         const characterId =
           role === 'hunter'
@@ -263,7 +265,9 @@ async function bootstrap() {
       } else if (type === 'room:map' && room.hostClientId === currentClientId) {
         const rawMap = String(msg.mapId || 'red_church');
         room.mapId =
-          rawMap === 'arms_factory' || rawMap === 'moonlit_park' ? rawMap : 'red_church';
+          rawMap === 'arms_factory' || rawMap === 'moonlit_park' || rawMap === 'sacred_hospital'
+            ? rawMap
+            : 'red_church';
         broadcastRoom(room, {
           type: 'room:update',
           room: serializeRoomInfo(room),

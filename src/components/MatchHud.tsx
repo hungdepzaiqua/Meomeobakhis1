@@ -4,7 +4,9 @@ import {
   Gamepad2,
   Hand,
   Heart,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Music,
   Pause,
   ShieldAlert,
@@ -23,6 +25,8 @@ interface MatchHudProps {
   bgmEnabled: boolean;
   isRotatedPortrait: boolean;
   landscapeMode: boolean;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
   onToggleLandscape: () => void;
   onToggleMute: () => void;
   onToggleBgm: () => void;
@@ -45,6 +49,8 @@ export const MatchHud: React.FC<MatchHudProps> = ({
   bgmEnabled,
   isRotatedPortrait,
   landscapeMode,
+  isFullscreen,
+  onToggleFullscreen,
   onToggleLandscape,
   onToggleMute,
   onToggleBgm,
@@ -227,6 +233,18 @@ export const MatchHud: React.FC<MatchHudProps> = ({
               className="p-1.5 sm:p-2 rounded-lg hover:bg-slate-800 text-slate-200 cursor-pointer"
             >
               <Gamepad2 className={`w-4 h-4 ${showTouchPad ? 'text-amber-300' : 'text-slate-500'}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              title={isFullscreen ? 'Thu Nhỏ Màn Hình' : 'Toàn Màn Hình'}
+              className="p-1.5 sm:p-2 rounded-lg hover:bg-slate-800 text-slate-200 cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <Maximize2 className="w-4 h-4 text-amber-300" />
+              )}
             </button>
             <button
               type="button"

@@ -43,20 +43,27 @@ export const MAP_CONFIGS: Record<MapId, MapMeta> = {
     id: 'moonlit_park',
     name: 'Công Viên Ánh Trăng',
     subtitle: 'Moonlit River Park',
-    description: 'Sông trăng chia đôi 2 bờ, 2 cây cầu gỗ, rạp xiếc ma & vòng chạy dài.',
+    description: 'Sông trăng chia đôi 2 bờ, 3 cây cầu gỗ, rạp xiếc ma & vòng chạy dài.',
     accent: '#4338ca',
+  },
+  sacred_hospital: {
+    id: 'sacred_hospital',
+    name: 'Bệnh Viện Thánh Tâm',
+    subtitle: 'Sacred Heart Hospital',
+    description: 'Tòa bệnh viện cổ trung tâm với 3 cửa sổ mạnh, tượng Nữ Thần & dãy nhà T-Wall.',
+    accent: '#0f766e',
   },
 };
 
-export const MAP_LIST: MapId[] = ['red_church', 'arms_factory', 'moonlit_park'];
+export const MAP_LIST: MapId[] = ['red_church', 'arms_factory', 'moonlit_park', 'sacred_hospital'];
 
 export const MAP_WIDTH = 2600;
 export const MAP_HEIGHT = 1800;
 
 export const KITE_WIN_SECONDS_1V1 = 240;
 export const HUNTER_HIT_RECOVERY_SEC = 2.0; // Strictly 2.0s weapon wipe recovery on hit!
-export const HUNTER_MISS_RECOVERY_SEC = 0.95;
-export const HUNTER_ATTACK_WINDUP_SEC = 0.24;
+export const HUNTER_MISS_RECOVERY_SEC = 0.78;
+export const HUNTER_ATTACK_WINDUP_SEC = 0.2;
 export const HUNTER_ATTACK_ACTIVE_SEC = 0.16;
 
 export const SURVIVOR_BASE_SPEED = 205;
@@ -245,6 +252,9 @@ export function createManorMapLayout(mapId: MapId = 'red_church'): ManorMapLayou
   }
   if (mapId === 'moonlit_park') {
     return createMoonlitParkLayout();
+  }
+  if (mapId === 'sacred_hospital') {
+    return createSacredHospitalLayout();
   }
   return createRedChurchLayout();
 }
@@ -706,6 +716,120 @@ function createMoonlitParkLayout(): ManorMapLayout {
     hunterSpawn: { x: 1300, y: 575 },
     survivorSpawns: [
       { x: 1300, y: 1210 },
+      { x: 460, y: 620 },
+      { x: 2150, y: 620 },
+      { x: 460, y: 1520 },
+    ],
+  };
+}
+
+function createSacredHospitalLayout(): ManorMapLayout {
+  const obstacles: ObstacleRect[] = [
+    ...createBaseOuterWalls(),
+
+    // === CENTRAL SACRED HEART HOSPITAL BUILDING (x: 960..1640, y: 620..1180) ===
+    { id: 'sh_n_l', x: 960, y: 620, w: 296, h: 34, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'sh_n_r', x: 1344, y: 620, w: 296, h: 34, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'sh_s_l', x: 960, y: 1146, w: 296, h: 34, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'sh_s_r', x: 1344, y: 1146, w: 296, h: 34, kind: 'wall', blocksMovement: true, blocksSight: true },
+    // West & East Hospital Walls with wide doorways + windows
+    { id: 'sh_w_t', x: 960, y: 654, w: 34, h: 110, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'sh_w_b', x: 960, y: 1036, w: 34, h: 110, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'sh_w_m', x: 960, y: 856, w: 34, h: 88, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_e_t', x: 1606, y: 654, w: 34, h: 110, kind: 'wall', blocksMovement: true, blocksSight: true },
+    { id: 'sh_e_b', x: 1606, y: 1036, w: 34, h: 110, kind: 'wall', blocksMovement: true, blocksSight: true },
+    // Goddess Fountain & Hospital Reception Ward
+    { id: 'sh_fountain', x: 1245, y: 845, w: 110, h: 110, kind: 'pillar', blocksMovement: true, blocksSight: true },
+    { id: 'sh_ward_1', x: 1085, y: 745, w: 100, h: 36, kind: 'crate', blocksMovement: true, blocksSight: false },
+    { id: 'sh_ward_2', x: 1415, y: 1015, w: 100, h: 36, kind: 'crate', blocksMovement: true, blocksSight: false },
+
+    // === NW SHACK & COURTYARD (x: 220..760, y: 220..640) ===
+    { id: 'sh_nw_n', x: 260, y: 240, w: 260, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_nw_w', x: 260, y: 272, w: 32, h: 240, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_nw_s', x: 380, y: 480, w: 220, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_nw_b', x: 610, y: 290, w: 100, h: 70, kind: 'bush', blocksMovement: false, blocksSight: true },
+
+    // === NE T-WALL LOOP (x: 1840..2360, y: 220..640) ===
+    { id: 'sh_ne_t1', x: 1860, y: 250, w: 190, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_ne_t2', x: 2138, y: 250, w: 190, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_ne_v', x: 2040, y: 282, w: 32, h: 170, kind: 'pillar', blocksMovement: true, blocksSight: true },
+    { id: 'sh_ne_b', x: 1860, y: 500, w: 220, h: 34, kind: 'crate', blocksMovement: true, blocksSight: false },
+
+    // === SW RUINS & HEDGE (x: 220..760, y: 1160..1580) ===
+    { id: 'sh_sw_l', x: 260, y: 1200, w: 34, h: 270, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_sw_b1', x: 294, y: 1438, w: 160, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_sw_b2', x: 542, y: 1438, w: 160, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_sw_c', x: 430, y: 1240, w: 120, h: 52, kind: 'crate', blocksMovement: true, blocksSight: false },
+    { id: 'sh_sw_bush', x: 640, y: 1220, w: 96, h: 72, kind: 'bush', blocksMovement: false, blocksSight: true },
+
+    // === SE STATUE GARDEN (x: 1840..2360, y: 1160..1580) ===
+    { id: 'sh_se_n1', x: 1860, y: 1200, w: 170, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_se_n2', x: 2118, y: 1200, w: 170, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_se_e', x: 2256, y: 1232, w: 32, h: 250, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_se_s', x: 1880, y: 1450, w: 376, h: 32, kind: 'ruin', blocksMovement: true, blocksSight: true },
+    { id: 'sh_se_mid', x: 2010, y: 1315, w: 110, h: 55, kind: 'grave', blocksMovement: true, blocksSight: true },
+
+    // === FLANKING LANE COVER ===
+    { id: 'sh_fl_n', x: 1230, y: 280, w: 140, h: 38, kind: 'pillar', blocksMovement: true, blocksSight: true },
+    { id: 'sh_fl_s', x: 1230, y: 1480, w: 140, h: 38, kind: 'pillar', blocksMovement: true, blocksSight: true },
+  ];
+
+  const windows: WindowVault[] = [
+    { id: 'win_sh_n', x: 1256, y: 620, w: 88, h: 34, orientation: 'h' },
+    { id: 'win_sh_s', x: 1256, y: 1146, w: 88, h: 34, orientation: 'h' },
+    { id: 'win_sh_e', x: 1606, y: 856, w: 34, h: 88, orientation: 'v' },
+    { id: 'win_sh_ne', x: 2050, y: 250, w: 88, h: 32, orientation: 'h' },
+    { id: 'win_sh_sw', x: 454, y: 1438, w: 88, h: 32, orientation: 'h' },
+    { id: 'win_sh_se', x: 2030, y: 1200, w: 88, h: 32, orientation: 'h' },
+  ];
+
+  const pallets: PalletObject[] = [
+    { id: 'pal_sh_w1', x: 960, y: 764, w: 34, h: 92, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_w2', x: 960, y: 944, w: 34, h: 92, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_e1', x: 1606, y: 764, w: 34, h: 92, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_e2', x: 1606, y: 944, w: 34, h: 92, orientation: 'h', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_nw', x: 520, y: 240, w: 86, h: 34, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_ne', x: 1960, y: 400, w: 80, h: 36, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_sw', x: 350, y: 1240, w: 80, h: 36, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_se', x: 1920, y: 1320, w: 86, h: 36, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_mn', x: 1140, y: 280, w: 90, h: 38, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+    { id: 'pal_sh_ms', x: 1370, y: 1480, w: 90, h: 38, orientation: 'v', state: 'up', animTimer: 0, droppedByActorId: null },
+  ];
+
+  const ciphers: CipherMachine[] = [
+    { id: 'cip_1', x: 400, y: 360, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_2', x: 1300, y: 1020, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_3', x: 2150, y: 380, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_4', x: 420, y: 1140, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_5', x: 2160, y: 1380, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_6', x: 1300, y: 175, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+    { id: 'cip_7', x: 1300, y: 1615, progress: 0, decoded: false, beingDecodedBy: [], sparkTimer: 0 },
+  ];
+
+  const { exitGates, chairs, chests } = createSharedEndgameObjects();
+  const lanterns: LanternLight[] = [
+    { x: 1300, y: 740, radius: 195 },
+    { x: 1300, y: 1060, radius: 195 },
+    { x: 410, y: 390, radius: 185 },
+    { x: 2050, y: 380, radius: 185 },
+    { x: 410, y: 1340, radius: 185 },
+    { x: 2050, y: 1340, radius: 185 },
+  ];
+
+  return {
+    mapId: 'sacred_hospital',
+    obstacles,
+    windows,
+    pallets,
+    ciphers,
+    chests,
+    exitGates,
+    chairs,
+    hatch: { x: 1475, y: 775, open: false },
+    lanterns,
+    hunterSpawn: { x: 1300, y: 495 },
+    survivorSpawns: [
+      { x: 1300, y: 1310 },
       { x: 460, y: 620 },
       { x: 2150, y: 620 },
       { x: 460, y: 1520 },

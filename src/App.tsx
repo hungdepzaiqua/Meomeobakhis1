@@ -56,6 +56,7 @@ function computeHudSignature(h: HudSnapshot): string {
 }
 
 export default function App() {
+  const mainRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<IdvWorldSimulation | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
@@ -76,6 +77,7 @@ export default function App() {
   const [playerName, setPlayerName] = useState<string>('Vera Nair');
 
   const [landscapeMode, setLandscapeMode] = useState<boolean>(true);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [winSize, setWinSize] = useState<{ w: number; h: number }>(() =>
     typeof window !== 'undefined'
       ? { w: window.innerWidth, h: window.innerHeight }
@@ -110,6 +112,22 @@ export default function App() {
     isRotatedPortraitRef.current = isRotatedPortrait;
     resizeCanvasRef.current?.();
   }, [isRotatedPortrait]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+      setIsFullscreen(Boolean(fsEl));
+      resizeCanvasRef.current?.();
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
 
   // Keep talent & character aligned when switching Role
   const handleRoleChange = useCallback((nextRole: RoleType) => {
@@ -276,7 +294,11 @@ export default function App() {
     if (params.get('autostart') === '1') {
       const mParam = params.get('map');
       const mId: MapId =
-        mParam === 'arms_factory' || mParam === 'moonlit_park' ? mParam : 'red_church';
+        mParam === 'arms_factory' ||
+        mParam === 'moonlit_park' ||
+        mParam === 'sacred_hospital'
+          ? mParam
+          : 'red_church';
       setMapId(mId);
       const cParam = params.get('char');
       const isHunterByChar = cParam ? HUNTER_LIST.includes(cParam as HunterId) : false;
@@ -435,12 +457,82 @@ export default function App() {
     }
   }, [characterId, ensureSocket, joinCode, playerName, role]);
 
+  const enterFullscreenIfSupported = useCallback(async (): Promise<boolean> => {
+    const fsEl =
+      document.fullscreenElement ||
+      (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+    if (fsEl) return true;
+    const rootTarget = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const mainTarget = mainRef.current as (HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    }) | null;
+
+    for (const target of [rootTarget, mainTarget]) {
+      if (!target) continue;
+      try {
+        if (target.requestFullscreen) {
+          await target.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+          return true;
+        }
+        if (target.webkitRequestFullscreen) {
+          await target.webkitRequestFullscreen();
+          return true;
+        }
+      } catch {
+        // try next target or degrade gracefully
+      }
+    }
+    return false;
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    const fsEl =
+      document.fullscreenElement ||
+      (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+    if (fsEl) {
+      try {
+        if (doc.exitFullscreen) await doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const ok = await enterFullscreenIfSupported();
+    if (ok && isTouchCapable) {
+      try {
+        const ori = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+        ori?.lock?.('landscape')?.catch(() => {});
+      } catch {
+        // ignore
+      }
+    } else if (!ok) {
+      window.scrollTo(0, 1);
+    }
+  }, [enterFullscreenIfSupported, isTouchCapable]);
+
   const handleStartMatch = useCallback(() => {
-    try {
-      const ori = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
-      ori?.lock?.('landscape')?.catch(() => {});
-    } catch {
-      // ignore if browser blocks orientation lock outside fullscreen
+    if (isTouchCapable) {
+      void enterFullscreenIfSupported().then((ok) => {
+        if (ok) {
+          try {
+            const ori = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+            ori?.lock?.('landscape')?.catch(() => {});
+          } catch {
+            // ignore
+          }
+        }
+      });
+    } else {
+      try {
+        const ori = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+        ori?.lock?.('landscape')?.catch(() => {});
+      } catch {
+        // ignore
+      }
     }
     if (playFormat === 'online' && onlineRoom && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'room:start' }));
@@ -457,7 +549,19 @@ export default function App() {
       localName: playerName,
       isHost: true,
     });
-  }, [characterId, mapId, mode, onlineRoom, playFormat, playerName, role, startLocalWorld, talentId]);
+  }, [
+    characterId,
+    enterFullscreenIfSupported,
+    isTouchCapable,
+    mapId,
+    mode,
+    onlineRoom,
+    playFormat,
+    playerName,
+    role,
+    startLocalWorld,
+    talentId,
+  ]);
 
   const dispatchAction = useCallback((action: PlayerActionType) => {
     const sim = worldRef.current;
@@ -555,7 +659,11 @@ export default function App() {
       setWinSize({ w: iw, h: ih });
       viewW = isRotatedPortraitRef.current ? ih : iw;
       viewH = isRotatedPortraitRef.current ? iw : ih;
-      const dpr = isHeadless ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const touchDevice =
+        'ontouchstart' in window || navigator.maxTouchPoints > 0 || iw <= 768;
+      const dpr = isHeadless
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, touchDevice ? 1.25 : 1.5);
       canvas.width = Math.max(1, Math.floor(viewW * dpr));
       canvas.height = Math.max(1, Math.floor(viewH * dpr));
       canvas.style.width = `${viewW}px`;
@@ -604,7 +712,7 @@ export default function App() {
 
           sim.setSlotInput(sim.localSlot, { moveX: mx, moveY: my });
 
-          if (!sim.isAuthoritativeHost && wsRef.current?.readyState === WebSocket.OPEN && now - lastNetInputSync > 45) {
+          if (!sim.isAuthoritativeHost && wsRef.current?.readyState === WebSocket.OPEN && now - lastNetInputSync > 32) {
             lastNetInputSync = now;
             wsRef.current.send(
               JSON.stringify({
@@ -618,7 +726,7 @@ export default function App() {
           sim.step(dt, viewW, viewH);
 
           // Host syncs snapshot to guests
-          if (sim.isAuthoritativeHost && onlineRoomRef.current && wsRef.current?.readyState === WebSocket.OPEN && now - lastNetSync > 55) {
+          if (sim.isAuthoritativeHost && onlineRoomRef.current && wsRef.current?.readyState === WebSocket.OPEN && now - lastNetSync > 38) {
             lastNetSync = now;
             wsRef.current.send(
               JSON.stringify({
@@ -699,7 +807,7 @@ export default function App() {
 
       const { lx, ly, lw } = toLocalPointerCoords(e.clientX, e.clientY);
       const isLeftZone = lx < lw * 0.52;
-      if ((e.pointerType !== 'mouse' || isLeftZone) && isLeftZone) {
+      if (e.pointerType !== 'mouse' && isLeftZone) {
         e.currentTarget.setPointerCapture(e.pointerId);
         canvasDragRef.current = {
           pointerId: e.pointerId,
@@ -753,6 +861,7 @@ export default function App() {
 
   return (
     <main
+      ref={mainRef}
       style={
         isRotatedPortrait
           ? {
@@ -766,7 +875,7 @@ export default function App() {
             }
           : undefined
       }
-      className={`${isRotatedPortrait ? '' : 'relative w-screen h-screen '}overflow-hidden bg-[#0b0b12] select-none touch-none`}
+      className={`${isRotatedPortrait ? '' : 'relative w-screen h-[100dvh] '}overflow-hidden bg-[#0b0b12] select-none touch-none`}
     >
       <canvas
         ref={canvasRef}
@@ -797,6 +906,8 @@ export default function App() {
           onToggleMute={handleToggleMute}
           landscapeMode={landscapeMode}
           onToggleLandscape={toggleLandscapeMode}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
           onlineRoom={onlineRoom}
           localClientId={localClientIdRef.current}
           joinCode={joinCode}
@@ -816,6 +927,8 @@ export default function App() {
           bgmEnabled={bgmEnabled}
           isRotatedPortrait={isRotatedPortrait}
           landscapeMode={landscapeMode}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
           onToggleLandscape={toggleLandscapeMode}
           onToggleMute={handleToggleMute}
           onToggleBgm={handleToggleBgm}

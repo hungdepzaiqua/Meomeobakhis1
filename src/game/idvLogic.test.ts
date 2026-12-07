@@ -183,8 +183,8 @@ test('vault targets cross perpendicular to windows and pallet stun checks proxim
   assert.equal(evaluatePalletDropStun(farHunter, pal), false);
 });
 
-test('all 3 manor maps initialize with valid windows, pallets, chests, and distinct layouts', () => {
-  assert.equal(MAP_LIST.length, 3);
+test('all 4 manor maps initialize with valid windows, pallets, chests, and distinct layouts', () => {
+  assert.equal(MAP_LIST.length, 4);
   for (const mapId of MAP_LIST) {
     const layout = createManorMapLayout(mapId);
     assert.equal(layout.mapId, mapId);
@@ -195,6 +195,9 @@ test('all 3 manor maps initialize with valid windows, pallets, chests, and disti
     assert.ok(layout.survivorSpawns.length >= 4);
     if (mapId === 'moonlit_park') {
       assert.ok(layout.obstacles.some((o) => o.kind === 'water'));
+    }
+    if (mapId === 'sacred_hospital') {
+      assert.ok(layout.obstacles.some((o) => o.id === 'sh_fountain'));
     }
   }
 });

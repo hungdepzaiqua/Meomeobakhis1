@@ -168,6 +168,10 @@ export class IdvWorldSimulation {
   public inChase = false;
 
   private slotInputs = new Map<number, PlayerMoveInput>();
+  private netTargets = new Map<
+    string,
+    { x: number; y: number; vx: number; vy: number; facingX: number; facingY: number }
+  >();
   private cipherBeepAccum = 0;
   private scratchAccum = 0;
   private localPrompt: string | null = null;
@@ -239,7 +243,7 @@ export class IdvWorldSimulation {
       facingX: params.role === 'hunter' ? 0 : 0,
       facingY: params.role === 'hunter' ? 1 : -1,
       walkPhase: 0,
-      radius: params.role === 'hunter' ? 21 : 18,
+      radius: 18,
       health: 2,
       maxHealth: 2,
       state: 'healthy',
@@ -1299,13 +1303,51 @@ export class IdvWorldSimulation {
       }
     }
 
-    // Run Bots & Actors
+    // Run Bots & Actors (host simulates full physics; non-host predicts local + interpolates remote at 60fps)
+    const localActorRef = this.getLocalActor();
     for (const actor of this.actors) {
       this.updateActorTimers(actor, clampedDt);
-      if (actor.isBot && this.isAuthoritativeHost) {
-        this.runBotBrain(actor, clampedDt);
+      if (this.isAuthoritativeHost) {
+        if (actor.isBot) {
+          this.runBotBrain(actor, clampedDt);
+        }
+        this.moveAndSimulateActor(actor, clampedDt);
+      } else if (localActorRef && actor.id === localActorRef.id) {
+        this.moveAndSimulateActor(actor, clampedDt);
+        const net = this.netTargets.get(actor.id);
+        if (net) {
+          const err = Math.hypot(net.x - actor.x, net.y - actor.y);
+          if (err > 85) {
+            actor.x = net.x;
+            actor.y = net.y;
+          } else if (err > 4) {
+            const corr = 1 - Math.exp(-8 * clampedDt);
+            actor.x += (net.x - actor.x) * corr;
+            actor.y += (net.y - actor.y) * corr;
+          }
+        }
+      } else {
+        const net = this.netTargets.get(actor.id);
+        if (net) {
+          const blend = 1 - Math.exp(-22 * clampedDt);
+          const dist = Math.hypot(net.x - actor.x, net.y - actor.y);
+          if (dist > 180) {
+            actor.x = net.x;
+            actor.y = net.y;
+          } else {
+            actor.x += (net.x - actor.x) * blend + net.vx * clampedDt * 0.25;
+            actor.y += (net.y - actor.y) * blend + net.vy * clampedDt * 0.25;
+          }
+          actor.vx = net.vx;
+          actor.vy = net.vy;
+          actor.facingX = net.facingX;
+          actor.facingY = net.facingY;
+          const spd = Math.hypot(net.vx, net.vy);
+          if (spd > 12) actor.walkPhase += clampedDt * (spd * 0.048);
+        } else {
+          this.moveAndSimulateActor(actor, clampedDt);
+        }
       }
-      this.moveAndSimulateActor(actor, clampedDt);
     }
 
     // 1v4 Objectives: Ciphers, Chairs, Gates, Hatch
@@ -1316,12 +1358,12 @@ export class IdvWorldSimulation {
     // Update Kite Seconds & Terror Radius Audio
     this.updateChaseAndTension(clampedDt);
 
-    // Update camera smoothly onto local player
+    // Update camera smoothly onto local player (snappy 18/s follow so Hunter dashes feel razor sharp)
     const local = this.getLocalActor();
     if (local) {
       const targetCamX = Math.max(0, Math.min(MAP_WIDTH - viewWidth, local.x - viewWidth / 2));
       const targetCamY = Math.max(0, Math.min(MAP_HEIGHT - viewHeight, local.y - viewHeight / 2));
-      const lerp = 1 - Math.exp(-8.5 * clampedDt);
+      const lerp = 1 - Math.exp(-18 * clampedDt);
       this.cameraX += (targetCamX - this.cameraX) * lerp;
       this.cameraY += (targetCamY - this.cameraY) * lerp;
       this.updateLocalPrompts(local);
@@ -1603,7 +1645,7 @@ export class IdvWorldSimulation {
     let speed = actor.role === 'hunter' ? HUNTER_BASE_SPEED : SURVIVOR_BASE_SPEED;
     if (actor.role === 'hunter') {
       if (actor.attackPhase === 'recovery') {
-        speed *= actor.attackDidHit ? 0.24 : 0.42;
+        speed *= actor.attackDidHit ? 0.24 : 0.58;
       } else if (actor.attackPhase === 'windup' || actor.attackPhase === 'active') {
         speed *= 1.12;
       }
@@ -2239,7 +2281,39 @@ export class IdvWorldSimulation {
 
   public applyNetSnapshot(snap: NetWorldSnapshot) {
     this.elapsedSec = snap.elapsedSec;
-    this.actors = snap.actors;
+    const localId = this.getLocalActor()?.id;
+    for (const incoming of snap.actors) {
+      this.netTargets.set(incoming.id, {
+        x: incoming.x,
+        y: incoming.y,
+        vx: incoming.vx,
+        vy: incoming.vy,
+        facingX: incoming.facingX,
+        facingY: incoming.facingY,
+      });
+      const existing = this.actors.find((a) => a.id === incoming.id);
+      if (!existing) {
+        this.actors.push(incoming);
+      } else {
+        const keepX = existing.x;
+        const keepY = existing.y;
+        const keepPhase = existing.walkPhase;
+        const keepFacingX = existing.facingX;
+        const keepFacingY = existing.facingY;
+        const isLocal = incoming.id === localId;
+        Object.assign(existing, incoming);
+        // Smoothly interpolate/predict positions in step() instead of 18Hz snapping
+        if (Math.hypot(incoming.x - keepX, incoming.y - keepY) < 150) {
+          existing.x = keepX;
+          existing.y = keepY;
+          existing.walkPhase = keepPhase;
+          if (isLocal) {
+            existing.facingX = keepFacingX;
+            existing.facingY = keepFacingY;
+          }
+        }
+      }
+    }
     this.hatch.open = snap.hatchOpen;
     this.butterflies = snap.butterflies;
     if (snap.fogBlades) this.fogBlades = snap.fogBlades;

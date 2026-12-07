@@ -7,6 +7,8 @@ import {
   Flame,
   HeartPulse,
   MapPin,
+  Maximize2,
+  Minimize2,
   Shield,
   Skull,
   Smartphone,
@@ -54,6 +56,8 @@ interface TitleScreenProps {
   onToggleMute: () => void;
   landscapeMode: boolean;
   onToggleLandscape: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
   onlineRoom: OnlineLobbyRoom | null;
   localClientId: string;
   joinCode: string;
@@ -84,6 +88,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleMute,
   landscapeMode,
   onToggleLandscape,
+  isFullscreen,
+  onToggleFullscreen,
   onlineRoom,
   localClientId,
   joinCode,
@@ -166,6 +172,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? 'Thoát Toàn Màn Hình' : 'Toàn Màn Hình (Ẩn Thanh Tìm Kiếm)'}
+            className={`px-2.5 py-2 rounded-lg border flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+              isFullscreen
+                ? 'bg-emerald-950/60 border-emerald-500/70 text-emerald-200'
+                : 'bg-[#161625] border-slate-700 text-slate-200 hover:border-amber-500'
+            }`}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <Maximize2 className="w-4 h-4 text-amber-400" />
+            )}
+            <span className="hidden sm:inline">{isFullscreen ? 'Thu Nhỏ' : 'Toàn Màn Hình'}</span>
+          </button>
+
           <button
             type="button"
             onClick={onToggleLandscape}
@@ -266,17 +290,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </div>
 
-          {/* Selectable Map Picker (3 Maps) */}
+          {/* Selectable Map Picker (4 Maps) */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-amber-400" /> Chọn Bản Đồ (3 Map)
+                <MapPin className="w-3.5 h-3.5 text-amber-400" /> Chọn Bản Đồ (4 Map)
               </span>
               {onlineRoom && !isHost && (
                 <span className="text-[10px] text-slate-400">Chủ phòng chọn map</span>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {MAP_LIST.map((mid) => {
                 const m = MAP_CONFIGS[mid];
                 const selected = mapId === mid;
@@ -574,7 +598,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Bottom Controls Legend */}
       <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2 pt-2">
-        <span>3 Bản Đồ · Rương Tiếp Tế (+Kỹ năng / Tốc độ) · Dấu Chân Đỏ · Pallet & Cửa Sổ</span>
+        <span>4 Bản Đồ · Rương Tiếp Tế (+Kỹ năng / Tốc độ) · Dấu Chân Đỏ · Pallet & Cửa Sổ</span>
         <span>Hỗ trợ Màn Hình Ngang Điện Thoại · Đấu Bot AI & Bạn Bè Online</span>
       </div>
     </div>
