@@ -1,0 +1,255 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMood(mood) {
+      return mood is string &&
+        mood.size() <= 16 &&
+        mood in [
+          'normal',
+          'happy',
+          'shy',
+          'thinking',
+          'surprised',
+          'pouting',
+          'angry',
+          'smug',
+          'sleepy',
+          'pick_card',
+          'coffee'
+        ];
+    }
+
+    function isValidSaveState(data, userId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'characterId',
+        'day',
+        'money',
+        'workShiftsToday',
+        'cityDatesToday',
+        'textsToday',
+        'turnIndex',
+        'affection',
+        'playerScore',
+        'partnerScore',
+        'cheatedCount',
+        'angerStrikes',
+        'coffeeUsed',
+        'cardsPlayedThisTurn',
+        'coffeeUsedThisTurn',
+        'awaitingNextTurn',
+        'currentMood',
+        'speakerText',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'characterId',
+        'day',
+        'money',
+        'workShiftsToday',
+        'cityDatesToday',
+        'cityUnlockedToday',
+        'textsToday',
+        'turnIndex',
+        'affection',
+        'playerScore',
+        'partnerScore',
+        'cheatedCount',
+        'angerStrikes',
+        'coffeeUsed',
+        'cardsPlayedThisTurn',
+        'coffeeUsedThisTurn',
+        'awaitingNextTurn',
+        'currentMood',
+        'playerLine',
+        'speakerText',
+        'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.ownerId == userId &&
+      data.characterId is string && data.characterId.size() <= 8 && data.characterId.matches('^(mai|minh)$') &&
+      data.day is int && data.day >= 1 && data.day <= 10 &&
+      data.money is int && data.money >= 0 && data.money <= 9999 &&
+      data.workShiftsToday is int && data.workShiftsToday >= 0 && data.workShiftsToday <= 10 &&
+      data.cityDatesToday is int && data.cityDatesToday >= 0 && data.cityDatesToday <= 10 &&
+      (!('cityUnlockedToday' in data) || data.cityUnlockedToday is bool) &&
+      data.textsToday is int && data.textsToday >= 0 && data.textsToday <= 10 &&
+      data.turnIndex is int && data.turnIndex >= 0 && data.turnIndex <= 20 &&
+      data.affection is int && data.affection >= 0 && data.affection <= 100 &&
+      data.playerScore is int && data.playerScore >= 0 && data.playerScore <= 50 &&
+      data.partnerScore is int && data.partnerScore >= 0 && data.partnerScore <= 50 &&
+      data.cheatedCount is int && data.cheatedCount >= 0 && data.cheatedCount <= 20 &&
+      data.angerStrikes is int && data.angerStrikes >= 0 && data.angerStrikes <= 10 &&
+      data.coffeeUsed is int && data.coffeeUsed >= 0 && data.coffeeUsed <= 10 &&
+      data.cardsPlayedThisTurn is bool &&
+      data.coffeeUsedThisTurn is bool &&
+      data.awaitingNextTurn is bool &&
+      isValidMood(data.currentMood) &&
+      (!('playerLine' in data) || (data.playerLine is string && data.playerLine.size() <= 260)) &&
+      data.speakerText is string && data.speakerText.size() >= 1 && data.speakerText.size() <= 420 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, userId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'characterId',
+        'endingId',
+        'endingTitle',
+        'affection',
+        'playerScore',
+        'partnerScore',
+        'unlockedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'characterId',
+        'endingId',
+        'endingTitle',
+        'affection',
+        'playerScore',
+        'partnerScore',
+        'unlockedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.ownerId == userId &&
+      data.characterId is string && data.characterId.size() <= 8 && data.characterId.matches('^(mai|minh)$') &&
+      data.endingId is string && data.endingId.size() <= 16 && data.endingId.matches('^(true|sweet|tsundere|bad)$') &&
+      data.endingTitle is string && data.endingTitle.size() >= 1 && data.endingTitle.size() <= 100 &&
+      data.affection is int && data.affection >= 0 && data.affection <= 100 &&
+      data.playerScore is int && data.playerScore >= 0 && data.playerScore <= 50 &&
+      data.partnerScore is int && data.partnerScore >= 0 && data.partnerScore <= 50 &&
+      data.unlockedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      match /saveState/{saveId} {
+        allow get: if isValidId(userId) && isValidId(saveId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          saveId == 'current' &&
+          isOwner(userId) &&
+          isValidSaveState(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId) &&
+          saveId == 'current' &&
+          isOwner(userId) &&
+          isValidSaveState(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'characterId',
+            'day',
+            'money',
+            'workShiftsToday',
+            'cityDatesToday',
+            'cityUnlockedToday',
+            'textsToday',
+            'turnIndex',
+            'affection',
+            'playerScore',
+            'partnerScore',
+            'cheatedCount',
+            'angerStrikes',
+            'coffeeUsed',
+            'cardsPlayedThisTurn',
+            'coffeeUsedThisTurn',
+            'awaitingNextTurn',
+            'currentMood',
+            'playerLine',
+            'speakerText',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && saveId == 'current' && isOwner(userId);
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(memoryId) &&
+          isOwner(userId) &&
+          isValidMemory(incoming(), userId) &&
+          memoryId == incoming().characterId + '_' + incoming().endingId &&
+          incoming().unlockedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId) &&
+          isValidId(memoryId) &&
+          isOwner(userId) &&
+          isValidMemory(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().characterId == existing().characterId &&
+          incoming().endingId == existing().endingId &&
+          incoming().unlockedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'endingTitle',
+            'affection',
+            'playerScore',
+            'partnerScore',
+            'unlockedAt'
+          ]);
+        allow delete: if false;
+      }
+    }
+  }
+}

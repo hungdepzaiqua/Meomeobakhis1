@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile for saving café date progress and unlocked endings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the café cloud save modal.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional avatar URL from Google Sign-In.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "DateSaveState": {
+      "title": "DateSaveState",
+      "description": "Resumable multi-day café card-date session state owned by the authenticated player.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the save owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "characterId": {
+          "type": "string",
+          "description": "Active dating route identifier.",
+          "enum": ["mai", "minh"],
+          "pattern": "^(mai|minh)$",
+          "maxLength": 8
+        },
+        "day": {
+          "type": "integer",
+          "description": "Current date day (1-3)."
+        },
+        "money": {
+          "type": "integer",
+          "description": "Player wallet balance in Xu."
+        },
+        "workShiftsToday": {
+          "type": "integer",
+          "description": "Work shifts completed today."
+        },
+        "cityDatesToday": {
+          "type": "integer",
+          "description": "City walks completed today."
+        },
+        "cityUnlockedToday": {
+          "type": "boolean",
+          "description": "Whether city walk has been arranged via home texting or partner invite today."
+        },
+        "textsToday": {
+          "type": "integer",
+          "description": "Phone text exchanges today."
+        },
+        "turnIndex": {
+          "type": "integer",
+          "description": "Zero-based current dialogue turn index."
+        },
+        "affection": {
+          "type": "integer",
+          "description": "Current affection meter value from 0 to 100."
+        },
+        "playerScore": {
+          "type": "integer",
+          "description": "Player card/board points."
+        },
+        "partnerScore": {
+          "type": "integer",
+          "description": "Partner card/board points."
+        },
+        "cheatedCount": {
+          "type": "integer",
+          "description": "Number of times player cheated."
+        },
+        "angerStrikes": {
+          "type": "integer",
+          "description": "Number of anger strikes accumulated."
+        },
+        "coffeeUsed": {
+          "type": "integer",
+          "description": "Total coffee invites used in this run."
+        },
+        "cardsPlayedThisTurn": {
+          "type": "boolean",
+          "description": "Whether cards were played on the current turn."
+        },
+        "coffeeUsedThisTurn": {
+          "type": "boolean",
+          "description": "Whether coffee was invited on the current turn."
+        },
+        "awaitingNextTurn": {
+          "type": "boolean",
+          "description": "Whether the turn is waiting for player to advance."
+        },
+        "currentMood": {
+          "type": "string",
+          "description": "Partner expression mood state.",
+          "enum": [
+            "normal",
+            "happy",
+            "shy",
+            "thinking",
+            "surprised",
+            "pouting",
+            "angry",
+            "smug",
+            "sleepy",
+            "pick_card",
+            "coffee"
+          ],
+          "maxLength": 16
+        },
+        "playerLine": {
+          "type": "string",
+          "description": "Optional latest line spoken by the player.",
+          "maxLength": 260
+        },
+        "speakerText": {
+          "type": "string",
+          "description": "Latest line spoken by Mai or Minh.",
+          "minLength": 1,
+          "maxLength": 420
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest save."
+        }
+      },
+      "required": [
+        "ownerId",
+        "characterId",
+        "day",
+        "money",
+        "workShiftsToday",
+        "cityDatesToday",
+        "textsToday",
+        "turnIndex",
+        "affection",
+        "playerScore",
+        "partnerScore",
+        "cheatedCount",
+        "angerStrikes",
+        "coffeeUsed",
+        "cardsPlayedThisTurn",
+        "coffeeUsedThisTurn",
+        "awaitingNextTurn",
+        "currentMood",
+        "speakerText",
+        "updatedAt"
+      ]
+    },
+    "DateMemory": {
+      "title": "DateMemory",
+      "description": "Unlocked ending memory record for a specific route and ending.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the memory owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "characterId": {
+          "type": "string",
+          "description": "Dating route identifier.",
+          "enum": ["mai", "minh"],
+          "pattern": "^(mai|minh)$",
+          "maxLength": 8
+        },
+        "endingId": {
+          "type": "string",
+          "description": "Ending outcome identifier.",
+          "enum": ["true", "sweet", "tsundere", "bad"],
+          "pattern": "^(true|sweet|tsundere|bad)$",
+          "maxLength": 16
+        },
+        "endingTitle": {
+          "type": "string",
+          "description": "Display title of the unlocked ending.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "affection": {
+          "type": "integer",
+          "description": "Final affection score (0-100)."
+        },
+        "playerScore": {
+          "type": "integer",
+          "description": "Final player board score."
+        },
+        "partnerScore": {
+          "type": "integer",
+          "description": "Final partner board score."
+        },
+        "unlockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this ending memory was unlocked or updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "characterId",
+        "endingId",
+        "endingTitle",
+        "affection",
+        "playerScore",
+        "partnerScore",
+        "unlockedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/saveState/{saveId}": {
+      "schema": { "$ref": "#/entities/DateSaveState" },
+      "description": "Resumable game session document (keyed by 'current') under the owner user."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/DateMemory" },
+      "description": "Unlocked ending memories (e.g. mai_true, minh_sweet) under the owner user."
+    }
+  }
+}
